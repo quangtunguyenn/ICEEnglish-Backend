@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -17,7 +18,7 @@ public class UserRoleCache {
 
     private static final int MAX_ENTRIES = 20_000;
 
-    private record Entry(String role, long expiresAtNanos) {}
+    private record Entry(UUID userId, String role, long expiresAtNanos) {}
 
     private final UserRepository userRepository;
     private final long ttlNanos;
@@ -30,25 +31,25 @@ public class UserRoleCache {
     }
 
     /** Role thô của user đang hoạt động, rỗng nếu user không tồn tại hoặc bị vô hiệu hóa. */
-    public Optional<String> findRole(String username) {
+    public Optional<String> findRole(String username, UUID userId) {
         long now = System.nanoTime();
         Entry cached = cache.get(username);
-        if (cached != null && now - cached.expiresAtNanos() < 0) {
-            if (userRepository.existsByUsernameAndIsActiveTrue(username)) {
+        if (cached != null && cached.userId().equals(userId) && now - cached.expiresAtNanos() < 0) {
+            if (userRepository.existsByIdAndUsernameAndIsActiveTrue(userId, username)) {
                 return Optional.of(cached.role());
             }
             cache.remove(username, cached);
             return Optional.empty();
         }
         Optional<String> role = userRepository.findByUsername(username)
-                .filter(user -> Boolean.TRUE.equals(user.getIsActive()))
+                .filter(user -> userId.equals(user.getId()) && Boolean.TRUE.equals(user.getIsActive()))
                 .map(User::getRole);
         if (role.isPresent() && ttlNanos > 0) {
             if (cache.size() >= MAX_ENTRIES) {
                 cache.clear();
             }
-            cache.put(username, new Entry(role.get(), now + ttlNanos));
-        } else {
+            cache.put(username, new Entry(userId, role.get(), now + ttlNanos));
+        } else if (cached != null && cached.userId().equals(userId)) {
             cache.remove(username);
         }
         return role;

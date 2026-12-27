@@ -1,6 +1,10 @@
 package com.ice.iceenglish.modules.users.service;
 
 import com.ice.iceenglish.core.text.SearchText;
+import com.ice.iceenglish.modules.learning.repository.FavoriteVocabularyRepository;
+import com.ice.iceenglish.modules.submissions.repository.PartTimeLogRepository;
+import com.ice.iceenglish.modules.submissions.repository.SubDetailRepository;
+import com.ice.iceenglish.modules.submissions.repository.SubmissionRepository;
 import com.ice.iceenglish.modules.users.dto.StudentResponse;
 import com.ice.iceenglish.modules.users.entity.User;
 import com.ice.iceenglish.modules.users.repository.UserRepository;
@@ -17,6 +21,10 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class StudentManagementService {
     private final UserRepository repository;
+    private final SubDetailRepository subDetails;
+    private final PartTimeLogRepository partTimeLogs;
+    private final SubmissionRepository submissions;
+    private final FavoriteVocabularyRepository favorites;
 
     @Transactional(readOnly = true)
     public List<StudentResponse> list(Boolean isActive, String keyword) {
@@ -37,5 +45,17 @@ public class StudentManagementService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy học sinh."));
         user.setIsActive(isActive);
         return StudentResponse.from(user);
+    }
+
+    @Transactional
+    public void delete(UUID id) {
+        User user = repository.findStudentByIdForUpdate(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy học sinh."));
+        subDetails.deleteBySubmissionUserId(id);
+        partTimeLogs.deleteBySubmissionUserId(id);
+        submissions.deleteByUserId(id);
+        favorites.deleteByUserId(id);
+        repository.delete(user);
+        repository.flush();
     }
 }

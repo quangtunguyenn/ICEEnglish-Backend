@@ -2,6 +2,10 @@ package com.ice.iceenglish.modules.users.service;
 
 import com.ice.iceenglish.modules.users.entity.User;
 import com.ice.iceenglish.modules.users.repository.UserRepository;
+import com.ice.iceenglish.modules.learning.repository.FavoriteVocabularyRepository;
+import com.ice.iceenglish.modules.submissions.repository.PartTimeLogRepository;
+import com.ice.iceenglish.modules.submissions.repository.SubDetailRepository;
+import com.ice.iceenglish.modules.submissions.repository.SubmissionRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -14,7 +18,11 @@ import static org.mockito.Mockito.*;
 
 class StudentManagementServiceTest {
     private final UserRepository repository = mock(UserRepository.class);
-    private final StudentManagementService service = new StudentManagementService(repository);
+    private final SubDetailRepository details = mock(SubDetailRepository.class);
+    private final PartTimeLogRepository logs = mock(PartTimeLogRepository.class);
+    private final SubmissionRepository submissions = mock(SubmissionRepository.class);
+    private final FavoriteVocabularyRepository favorites = mock(FavoriteVocabularyRepository.class);
+    private final StudentManagementService service = new StudentManagementService(repository, details, logs, submissions, favorites);
 
     @Test
     void searchesWithOrWithoutAccentsAndCombinesStatus() {
@@ -40,6 +48,24 @@ class StudentManagementServiceTest {
         assertEquals(400, assertThrows(ResponseStatusException.class, () -> service.setActive(id, null))
                 .getStatusCode().value());
         assertEquals(404, assertThrows(ResponseStatusException.class, () -> service.setActive(UUID.randomUUID(), false))
+                .getStatusCode().value());
+    }
+
+    @Test
+    void deletesOnlyExistingStudentsAndTheirDependentDataInOrder() {
+        UUID id = UUID.randomUUID();
+        User student = User.builder().id(id).role("STUDENT").build();
+        when(repository.findStudentByIdForUpdate(id)).thenReturn(Optional.of(student));
+        service.delete(id);
+        var order = inOrder(repository, details, logs, submissions, favorites);
+        order.verify(repository).findStudentByIdForUpdate(id);
+        order.verify(details).deleteBySubmissionUserId(id);
+        order.verify(logs).deleteBySubmissionUserId(id);
+        order.verify(submissions).deleteByUserId(id);
+        order.verify(favorites).deleteByUserId(id);
+        order.verify(repository).delete(student);
+        order.verify(repository).flush();
+        assertEquals(404, assertThrows(ResponseStatusException.class, () -> service.delete(UUID.randomUUID()))
                 .getStatusCode().value());
     }
 }

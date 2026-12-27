@@ -1,0 +1,13 @@
+iceenglish.vn {
+    encode zstd gzip
+    reverse_proxy frontend:80
+}
+
+www.iceenglish.vn {
+    redir https://iceenglish.vn{uri} permanent
+}
+
+api.iceenglish.vn {
+    encode zstd gzip
+    reverse_proxy backend:8080
+}

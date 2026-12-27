@@ -8,6 +8,10 @@ import com.ice.iceenglish.modules.users.entity.User;
 import com.ice.iceenglish.modules.users.repository.UserRepository;
 import com.ice.iceenglish.modules.users.service.AuthService;
 import com.ice.iceenglish.modules.users.service.StudentManagementService;
+import com.ice.iceenglish.modules.learning.repository.FavoriteVocabularyRepository;
+import com.ice.iceenglish.modules.submissions.repository.PartTimeLogRepository;
+import com.ice.iceenglish.modules.submissions.repository.SubDetailRepository;
+import com.ice.iceenglish.modules.submissions.repository.SubmissionRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -31,10 +35,15 @@ class StudentManagementHttpTest {
     @MockitoBean private UserRepository repository;
     @MockitoBean private JwtService jwtService;
     @MockitoBean private AuthService authService;
+    @MockitoBean private SubDetailRepository details;
+    @MockitoBean private PartTimeLogRepository logs;
+    @MockitoBean private SubmissionRepository submissions;
+    @MockitoBean private FavoriteVocabularyRepository favorites;
 
     @Test
     void anonymousCannotManageStudents() throws Exception {
         mvc.perform(get("/api/v1/admin/students")).andExpect(status().isUnauthorized());
+        mvc.perform(delete("/api/v1/admin/students/{id}", UUID.randomUUID())).andExpect(status().isUnauthorized());
         mvc.perform(patch("/api/v1/admin/students/{id}/is-active", UUID.randomUUID())
                 .contentType("application/json").content("{\"isActive\":false}"))
                 .andExpect(status().isUnauthorized());
@@ -44,10 +53,22 @@ class StudentManagementHttpTest {
     @WithMockUser(authorities = "TEACHER")
     void teacherCannotManageStudents() throws Exception {
         mvc.perform(get("/api/v1/admin/students")).andExpect(status().isForbidden());
+        mvc.perform(delete("/api/v1/admin/students/{id}", UUID.randomUUID())).andExpect(status().isForbidden());
         mvc.perform(patch("/api/v1/admin/students/{id}/is-active", UUID.randomUUID())
                 .contentType("application/json").content("{\"isActive\":false}"))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(repository);
+    }
+
+    @Test
+    @WithMockUser(authorities = "ADMIN")
+    void adminCanDeleteOnlyAStudent() throws Exception {
+        UUID id = UUID.randomUUID();
+        User student = User.builder().id(id).role("STUDENT").build();
+        when(repository.findStudentByIdForUpdate(id)).thenReturn(Optional.of(student));
+        mvc.perform(delete("/api/v1/admin/students/{id}", id)).andExpect(status().isNoContent());
+        verify(repository).delete(student);
+        mvc.perform(delete("/api/v1/admin/students/{id}", UUID.randomUUID())).andExpect(status().isNotFound());
     }
 
     @Test
@@ -79,15 +100,25 @@ class StudentManagementHttpTest {
 
     @Test
     void inactiveUserCannotUsePreviouslyCachedJwt() throws Exception {
-        User user = User.builder().username("student").role("STUDENT").build();
+        UUID id = UUID.randomUUID();
+        User user = User.builder().id(id).username("student").role("STUDENT").build();
         when(jwtService.extractUsername("token")).thenReturn("student");
+        when(jwtService.extractUserId("token")).thenReturn(id);
         when(repository.findByUsername("student")).thenReturn(Optional.of(user));
-        when(repository.existsByUsernameAndIsActiveTrue("student")).thenReturn(true, false);
+        when(repository.existsByIdAndUsernameAndIsActiveTrue(id, "student")).thenReturn(true, false);
         mvc.perform(get("/api/v1/auth/profile").header("Authorization", "Bearer token"))
                 .andExpect(status().isOk());
         mvc.perform(get("/api/v1/auth/profile").header("Authorization", "Bearer token"))
                 .andExpect(status().isOk());
         mvc.perform(get("/api/v1/auth/profile").header("Authorization", "Bearer token"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void legacyTokenWithoutUserIdIsRejected() throws Exception {
+        when(jwtService.extractUsername("legacy")).thenReturn("student");
+        mvc.perform(get("/api/v1/auth/profile").header("Authorization", "Bearer legacy"))
+                .andExpect(status().isUnauthorized());
+        verifyNoInteractions(repository);
     }
 }

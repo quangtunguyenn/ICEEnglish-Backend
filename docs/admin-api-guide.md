@@ -293,6 +293,11 @@ trả là `null`. Khi học sinh bắt đầu lượt `GENERAL_EXAM` hoặc `MOC
 lưu giá trị này cho từng part của lượt để kết quả lịch sử không đổi nếu đề được
 chỉnh sửa sau đó.
 
+Thời gian chuẩn: `CLOZE_TEST` 240 giây, `ARRANGEMENT` 300 giây,
+`FILLIN_CLOZE` 300 giây, `READING_8` 600 giây và `READING_10` 900 giây.
+Với `GRAMMAR`, bỏ trống trường này. Thay đổi chuẩn không tự cập nhật các đề
+đã import hoặc snapshot của những lượt làm trước đó.
+
 Database cần có migration `V3__Add_submission_part_shuffle.sql` để lưu cấu hình
 trộn và thứ tự part của lượt làm. Không chạy migration trên môi trường đang dùng
 trong quá trình sửa mã; xác nhận migration đã áp dụng trước khi deploy.

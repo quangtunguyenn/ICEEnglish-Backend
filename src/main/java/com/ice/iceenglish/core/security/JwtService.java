@@ -15,6 +15,7 @@ import java.time.Clock;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Function;
 
 @Service
@@ -37,9 +38,10 @@ public class JwtService {
         getSignInKey();
     }
 
-    public String generateToken(String username, String role) {
+    public String generateToken(String username, String role, UUID userId) {
         Map<String, Object> extraClaims = new HashMap<>();
         extraClaims.put("role", role);
+        extraClaims.put("userId", userId.toString());
         return buildToken(extraClaims, username, jwtExpiration);
     }
 
@@ -56,6 +58,11 @@ public class JwtService {
 
     public String extractUsername(String token) {
         return extractClaim(token, Claims::getSubject);
+    }
+
+    public UUID extractUserId(String token) {
+        String id = extractClaim(token, claims -> claims.get("userId", String.class));
+        return id == null ? null : UUID.fromString(id);
     }
 
     public String extractRole(String token) {

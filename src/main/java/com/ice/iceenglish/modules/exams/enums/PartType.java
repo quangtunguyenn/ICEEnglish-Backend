@@ -10,7 +10,7 @@ public enum PartType {
     ARRANGEMENT(false, 5 * 60),
     READING_8(true, 10 * 60),
     READING_10(true, 15 * 60),
-    FILLIN_CLOZE(true, 7 * 60);
+    FILLIN_CLOZE(true, 5 * 60);
 
     private final boolean passageRequired;
     private final int standardTimeSeconds;

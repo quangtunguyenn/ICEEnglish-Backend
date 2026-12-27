@@ -22,6 +22,11 @@ public interface SubDetailRepository extends JpaRepository<SubDetail, UUID> {
             + "(select s.id from Submission s where s.exam.id in :examIds)")
     int deleteBySubmissionExamIds(@Param("examIds") List<UUID> examIds);
 
+    @Modifying
+    @Query("delete from SubDetail d where d.submission.id in "
+            + "(select s.id from Submission s where s.user.id = :userId)")
+    int deleteBySubmissionUserId(@Param("userId") UUID userId);
+
     /** Chỉ đọc đáp án đã chọn (không nạp entity câu hỏi); nội dung câu hỏi lấy từ ExamSnapshot. */
     @Query("SELECT new com.ice.iceenglish.modules.submissions.dto.SubmissionAnswer("
             + "d.question.id, d.selectedOpt, d.isCorrect) FROM SubDetail d WHERE d.submission.id = :submissionId")

@@ -21,6 +21,11 @@ public interface PartTimeLogRepository extends JpaRepository<PartTimeLog, UUID> 
             + "(select s.id from Submission s where s.exam.id in :examIds)")
     int deleteBySubmissionExamIds(@Param("examIds") List<UUID> examIds);
 
+    @Modifying
+    @Query("delete from PartTimeLog l where l.submission.id in "
+            + "(select s.id from Submission s where s.user.id = :userId)")
+    int deleteBySubmissionUserId(@Param("userId") UUID userId);
+
     @Query("SELECT l FROM PartTimeLog l JOIN FETCH l.part p "
             + "WHERE l.submission.id = :submissionId ORDER BY l.createdAt ASC, p.orderIndex ASC")
     List<PartTimeLog> findBySubmissionIdWithPart(@Param("submissionId") UUID submissionId);

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ice.iceenglish.core.cache.CacheRegistry;
 import com.ice.iceenglish.modules.exams.entity.Exam;
 import com.ice.iceenglish.modules.exams.enums.ExamType;
+import com.ice.iceenglish.modules.exams.exception.ExamImportException;
 import com.ice.iceenglish.modules.exams.repository.ExamPartRepository;
 import com.ice.iceenglish.modules.exams.repository.ExamRepository;
 import com.ice.iceenglish.modules.videos.entity.Video;
@@ -19,6 +20,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -114,6 +116,52 @@ class ExamImportServiceTest {
         service.importExam(file, ExamType.GENERAL_EXAM, "teacher");
 
         assertEquals(240, savedExam.get().getParts().get(0).getRecommendedTimeSeconds());
+    }
+
+    @Test
+    void importsFillInClozeWithFiveMinuteRecommendation() {
+        ExamRepository exams = mock(ExamRepository.class);
+        AtomicReference<Exam> savedExam = new AtomicReference<>();
+        when(exams.save(any(Exam.class))).thenAnswer(invocation -> {
+            Exam exam = invocation.getArgument(0);
+            savedExam.set(exam);
+            return exam;
+        });
+        ExamService service = new ExamService(
+                exams, mock(ExamPartRepository.class), mock(VideoRepository.class), new ExamImportValidator(),
+                new ObjectMapper(), mock(CacheRegistry.class), mock(PlatformTransactionManager.class));
+        String json = """
+                {
+                  "exam": { "title": "Mock exam", "duration_minutes": 50 },
+                  "parts": [{
+                    "part_name": "Fill in the sentence",
+                    "part_type": "FILLIN_CLOZE",
+                    "passage_text": "Passage",
+                    "recommended_time_seconds": %s,
+                    "order_index": 1,
+                    "questions": [{
+                      "order_index": 1,
+                      "content": "Choose one.",
+                      "opt_a": "A", "opt_b": "B", "opt_c": "C", "opt_d": "D",
+                      "correct_opt": "A"
+                    }]
+                  }]
+                }
+                """;
+
+        service.importExam(new MockMultipartFile("file", "exam.json", "application/json",
+                json.formatted("300").getBytes(java.nio.charset.StandardCharsets.UTF_8)), ExamType.MOCK, "teacher");
+        assertEquals(300, savedExam.get().getParts().get(0).getRecommendedTimeSeconds());
+
+        ExamImportException error = assertThrows(ExamImportException.class, () ->
+                service.importExam(new MockMultipartFile("file", "exam.json", "application/json",
+                        json.formatted("420").getBytes(java.nio.charset.StandardCharsets.UTF_8)), ExamType.MOCK, "teacher"));
+        assertTrue(error.getErrors().stream().anyMatch(message ->
+                message.contains("recommended_time_seconds") && message.contains("300")));
+
+        service.importExam(new MockMultipartFile("file", "exam.json", "application/json",
+                json.formatted("null").getBytes(java.nio.charset.StandardCharsets.UTF_8)), ExamType.MOCK, "teacher");
+        assertNull(savedExam.get().getParts().get(0).getRecommendedTimeSeconds());
     }
 
     @Test

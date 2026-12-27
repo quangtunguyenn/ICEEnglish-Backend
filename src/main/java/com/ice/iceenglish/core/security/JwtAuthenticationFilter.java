@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 
 @Component
 @RequiredArgsConstructor
@@ -59,16 +60,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         final String username;
+        final UUID userId;
         try {
             username = jwtService.extractUsername(jwt);
+            userId = jwtService.extractUserId(jwt);
         } catch (JwtException | IllegalArgumentException ignored) {
             // Hết hạn / sai chữ ký / sai định dạng -> không xác thực, EntryPoint sẽ trả 401
             filterChain.doFilter(request, response);
             return;
         }
 
-        if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-            String role = userRoleCache.findRole(username)
+        if (username != null && userId != null && SecurityContextHolder.getContext().getAuthentication() == null) {
+            String role = userRoleCache.findRole(username, userId)
                     .map(this::normalizeRole)
                     .orElse(null);
 

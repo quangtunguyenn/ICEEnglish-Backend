@@ -96,6 +96,10 @@ public interface SubmissionRepository extends JpaRepository<Submission, UUID> {
     @Query("delete from Submission s where s.exam.id in :examIds")
     int deleteByExamIds(@Param("examIds") List<UUID> examIds);
 
+    @Modifying
+    @Query("delete from Submission s where s.user.id = :userId")
+    int deleteByUserId(@Param("userId") UUID userId);
+
     @Query("select s.id as submissionId, s.exam.id as examId, s.user.id as userId, "
             + "s.user.fullName as fullName, s.totalCorrect as totalCorrect, s.totalQuestions as totalQuestions, "
             + "s.startedAt as startedAt, s.submittedAt as submittedAt "

@@ -22,13 +22,17 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     // Tự động sinh câu lệnh: SELECT * FROM users WHERE username = ?
     Optional<User> findByUsername(String username);
 
-    boolean existsByUsernameAndIsActiveTrue(String username);
+    boolean existsByIdAndUsernameAndIsActiveTrue(UUID id, String username);
 
     @Query("select u from User u where upper(trim(u.role)) = 'STUDENT' order by u.createdAt desc, u.id desc")
     List<User> findAllStudents();
 
     @Query("select u from User u where u.id = :id and upper(trim(u.role)) = 'STUDENT'")
     Optional<User> findStudentById(@Param("id") UUID id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.id = :id and upper(trim(u.role)) = 'STUDENT'")
+    Optional<User> findStudentByIdForUpdate(@Param("id") UUID id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.username = :username")

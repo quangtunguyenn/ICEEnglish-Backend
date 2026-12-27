@@ -73,7 +73,7 @@ class AuthServiceTest {
 
         assertThrows(org.springframework.web.server.ResponseStatusException.class, () -> service.login(request));
         verify(loginProtection, never()).clearFailures(anyString());
-        verify(jwtService, never()).generateToken(anyString(), anyString());
+        verify(jwtService, never()).generateToken(anyString(), anyString(), any());
     }
 
     @Test
@@ -108,10 +108,11 @@ class AuthServiceTest {
         LoginRequest request = new LoginRequest();
         request.setUsername("student");
         request.setPassword("secret");
-        User user = User.builder().username("student").role("STUDENT").build();
+        UUID id = UUID.randomUUID();
+        User user = User.builder().id(id).username("student").role("STUDENT").build();
         when(userRepository.findByUsername("student")).thenReturn(Optional.of(user));
         when(loginProtection.verify(any(BooleanSupplier.class))).thenReturn(true);
-        when(jwtService.generateToken("student", "STUDENT")).thenReturn("jwt");
+        when(jwtService.generateToken("student", "STUDENT", id)).thenReturn("jwt");
         assertEquals("jwt", service.login(request));
         verify(loginProtection).clearFailures("student");
         user.setRole("invalid");
@@ -124,10 +125,11 @@ class AuthServiceTest {
         LoginRequest request = new LoginRequest();
         request.setUsername("student");
         request.setPassword("secret");
+        UUID id = UUID.randomUUID();
         when(userRepository.findByUsername("student")).thenReturn(Optional.of(
-                User.builder().username("student").role("STUDENT").build()));
+                User.builder().id(id).username("student").role("STUDENT").build()));
         when(loginProtection.verify(any(BooleanSupplier.class))).thenReturn(true);
-        when(jwtService.generateToken("student", "STUDENT")).thenThrow(new IllegalStateException("token error"));
+        when(jwtService.generateToken("student", "STUDENT", id)).thenThrow(new IllegalStateException("token error"));
         assertThrows(IllegalStateException.class, () -> service.login(request));
         verify(loginProtection, never()).clearFailures(anyString());
     }

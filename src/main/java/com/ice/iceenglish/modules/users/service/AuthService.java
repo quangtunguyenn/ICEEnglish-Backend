@@ -62,7 +62,7 @@ public class AuthService {
         if (!"STUDENT".equals(role) && !"TEACHER".equals(role) && !"ADMIN".equals(role)) {
             throw new IllegalStateException("Role người dùng không hợp lệ.");
         }
-        String token = jwtService.generateToken(user.getUsername(), role);
+        String token = jwtService.generateToken(user.getUsername(), role, user.getId());
         loginProtection.clearFailures(request.getUsername());
         return token;
     }

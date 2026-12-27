@@ -19,9 +19,9 @@ vụ đọc được; không commit, không gửi secret qua chat:
 
 Có thể tạo JWT secret mới trên máy quản trị bằng `openssl rand -base64 48`.
 Lưu secret ổn định qua các lần restart; đổi secret sẽ làm token cũ không còn
-hợp lệ. Mật khẩu DB và JWT mặc định trong source đã được bỏ: cả local cũng cần
-cung cấp `DB_PASSWORD` và `JWT_SECRET`. Nếu các giá trị cũ từng bị chia sẻ,
-cần đổi credential thực tế và thu hồi token cũ.
+hợp lệ. Source không còn giá trị DB hoặc JWT mặc định; mọi profile đều yêu cầu
+cung cấp `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` và `JWT_SECRET`. Vì các giá trị
+cũ từng nằm trong source, cần đổi credential thực tế và thu hồi token cũ.
 
 Profile `prod` đặt `ddl-auto=validate`, tắt Swagger/OpenAPI, không khởi tạo
 user Spring mặc định và chỉ bind backend vào `127.0.0.1`. Cần reverse proxy
@@ -47,6 +47,10 @@ Lỗi hệ thống không được chuyển chung thành 409.
 không còn trả `passwordHash`.
 
 ## 2. Prometheus + Grafana
+
+Với stack Docker production, dùng profile `monitoring` trong
+`compose.production.yaml` theo hướng dẫn tại [vps-deployment.md](vps-deployment.md).
+Các lệnh và network host bên dưới dành cho backend chạy trực tiếp trên VPS.
 
 Các file trong `monitoring/` cung cấp Prometheus, Grafana và node exporter bằng
 Docker Compose **Linux host networking**; không dùng trực tiếp trên Docker

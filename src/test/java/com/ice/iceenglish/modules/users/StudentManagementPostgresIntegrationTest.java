@@ -4,6 +4,7 @@ import com.ice.iceenglish.modules.users.dto.LoginRequest;
 import com.ice.iceenglish.modules.users.entity.User;
 import com.ice.iceenglish.modules.users.repository.UserRepository;
 import com.ice.iceenglish.modules.users.service.AuthService;
+import com.ice.iceenglish.modules.users.service.StudentManagementService;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -37,6 +38,7 @@ class StudentManagementPostgresIntegrationTest {
     @Autowired private UserRepository users;
     @Autowired private PasswordEncoder encoder;
     @Autowired private AuthService auth;
+    @Autowired private StudentManagementService studentManagement;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -114,6 +116,59 @@ class StudentManagementPostgresIntegrationTest {
                 .contentType("application/json").content("{\"isActive\":true}"))
                 .andExpect(status().isOk());
         mvc.perform(get("/api/v1/auth/profile").header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void hardDeleteRollsBackOnFailureAndPreservesOtherStudentsAndSharedContent() throws Exception {
+        jdbc.execute("CREATE TABLE submissions (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES users(id))");
+        jdbc.execute("CREATE TABLE sub_details (id uuid PRIMARY KEY, submission_id uuid NOT NULL REFERENCES submissions(id))");
+        jdbc.execute("CREATE TABLE part_time_logs (id uuid PRIMARY KEY, submission_id uuid NOT NULL REFERENCES submissions(id))");
+        jdbc.execute("CREATE TABLE favorite_vocabularies (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES users(id))");
+        jdbc.execute("CREATE TABLE shared_content (id uuid PRIMARY KEY)");
+        jdbc.execute("CREATE TABLE delete_guard (submission_id uuid REFERENCES submissions(id))");
+
+        User student = users.save(User.builder().username("delete-student").passwordHash(encoder.encode("secret"))
+                .role("STUDENT").build());
+        User other = users.save(User.builder().username("other-student").passwordHash(encoder.encode("secret"))
+                .role("STUDENT").build());
+        User admin = users.save(User.builder().username("delete-admin").passwordHash(encoder.encode("secret"))
+                .role("ADMIN").build());
+        String oldToken = login(student.getUsername());
+        String adminToken = login(admin.getUsername());
+        UUID submission = UUID.randomUUID();
+        UUID otherSubmission = UUID.randomUUID();
+        jdbc.update("INSERT INTO submissions VALUES (?, ?), (?, ?)", submission, student.getId(), otherSubmission, other.getId());
+        for (String table : new String[] { "sub_details", "part_time_logs" }) {
+            jdbc.update("INSERT INTO " + table + " VALUES (?, ?), (?, ?)",
+                    UUID.randomUUID(), submission, UUID.randomUUID(), otherSubmission);
+        }
+        jdbc.update("INSERT INTO favorite_vocabularies VALUES (?, ?), (?, ?)",
+                UUID.randomUUID(), student.getId(), UUID.randomUUID(), other.getId());
+        jdbc.update("INSERT INTO shared_content VALUES (?)", UUID.randomUUID());
+        jdbc.update("INSERT INTO delete_guard VALUES (?)", submission);
+
+        assertThrows(RuntimeException.class, () -> studentManagement.delete(student.getId()));
+        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM sub_details", Integer.class));
+        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM part_time_logs", Integer.class));
+        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM submissions", Integer.class));
+        assertTrue(users.existsById(student.getId()));
+        jdbc.update("DELETE FROM delete_guard");
+
+        mvc.perform(delete("/api/v1/admin/students/{id}", student.getId())
+                .header("Authorization", "Bearer " + adminToken)).andExpect(status().isNoContent());
+        assertFalse(users.existsById(student.getId()));
+        assertTrue(users.existsById(other.getId()));
+        for (String table : new String[] { "sub_details", "part_time_logs", "submissions", "favorite_vocabularies", "shared_content" }) {
+            assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class));
+        }
+        mvc.perform(get("/api/v1/auth/profile").header("Authorization", "Bearer " + oldToken))
+                .andExpect(status().isUnauthorized());
+        users.save(User.builder().username("delete-student").passwordHash(encoder.encode("secret"))
+                .role("STUDENT").build());
+        mvc.perform(get("/api/v1/auth/profile").header("Authorization", "Bearer " + oldToken))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/auth/profile").header("Authorization", "Bearer " + login("delete-student")))
                 .andExpect(status().isOk());
     }
 

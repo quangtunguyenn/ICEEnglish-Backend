@@ -88,6 +88,17 @@ Response `200 OK` là object học sinh sau cập nhật, cùng cấu trúc vớ
 
 Sau khi cập nhật thành công, frontend có thể cập nhật lại dòng tương ứng hoặc tải lại danh sách theo bộ lọc hiện tại.
 
+## Xóa vĩnh viễn học sinh
+
+```http
+DELETE /admin/students/{id}
+Authorization: Bearer <admin-token>
+```
+
+Chỉ ADMIN được xóa. Thành công trả `204 No Content`; ID không tồn tại hoặc không phải học sinh trả `404`. Thao tác không thể hoàn tác: tài khoản, các lượt làm bài, đáp án, thời gian làm bài và từ vựng yêu thích của học sinh đều bị xóa trong một giao dịch. Đề thi, câu hỏi, video và dữ liệu học sinh khác không bị xóa. Giao diện yêu cầu nhập chính xác tên đăng nhập trước khi xác nhận.
+
+JWT mới được gắn với ID tài khoản để token của học sinh đã xóa không thể truy cập tài khoản mới cùng tên. Khi triển khai phiên bản này, tất cả JWT cũ không có ID sẽ bị từ chối và người dùng cần đăng nhập lại một lần.
+
 ## 4. Ảnh hưởng đến đăng nhập và JWT
 
 - Tài khoản không hoạt động không đăng nhập được; sau khi kiểm tra đúng mật khẩu, backend trả `401 Unauthorized`.

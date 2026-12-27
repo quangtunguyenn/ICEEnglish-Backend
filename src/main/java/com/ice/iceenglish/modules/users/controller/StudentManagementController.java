@@ -3,6 +3,7 @@ package com.ice.iceenglish.modules.users.controller;
 import com.ice.iceenglish.modules.users.dto.StudentResponse;
 import com.ice.iceenglish.modules.users.service.StudentManagementService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
@@ -27,5 +28,11 @@ public class StudentManagementController {
     @PatchMapping("/{id}/is-active")
     public StudentResponse setActive(@PathVariable UUID id, @RequestBody ActiveRequest request) {
         return service.setActive(id, request.isActive());
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable UUID id) {
+        service.delete(id);
     }
 }
