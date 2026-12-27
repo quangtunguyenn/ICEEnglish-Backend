@@ -69,6 +69,10 @@ public class User {
     @Column(name = "weekly_email", nullable = false)
     private Boolean weeklyEmail = false;
 
+    /** Nhân vật chọn làm ảnh đại diện; trống thì hiện chữ cái đầu của tên. */
+    @Column(length = 10)
+    private String avatar;
+
     /** Mã trong đường dẫn báo cáo gửi ba mẹ; trống là chưa mở báo cáo. */
     @JsonIgnore
     @Column(name = "report_token", unique = true)

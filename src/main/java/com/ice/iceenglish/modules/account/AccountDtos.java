@@ -19,7 +19,7 @@ public final class AccountDtos {
     public record LinkRequest(String token, String username, String password) {
     }
 
-    public record UpdateRequest(String fullName, String phone, Boolean weeklyEmail) {
+    public record UpdateRequest(String fullName, String phone, Boolean weeklyEmail, String avatar) {
     }
 
     public record PasswordRequest(String currentPassword, String newPassword) {

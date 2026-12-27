@@ -25,6 +25,7 @@ public class UserProfileResponse {
     private Boolean emailVerified;
     private String phone;
     private Boolean weeklyEmail;
+    private String avatar;
     private Boolean hasPassword;
     private Boolean hasGoogle;
     private UUID reportToken;

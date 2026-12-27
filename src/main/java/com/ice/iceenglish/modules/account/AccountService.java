@@ -276,6 +276,9 @@ public class AccountService {
         if (input.weeklyEmail() != null) {
             user.setWeeklyEmail(input.weeklyEmail());
         }
+        if (input.avatar() != null) {
+            user.setAvatar(input.avatar().isEmpty() ? null : AccountRules.avatar(input.avatar()));
+        }
     }
 
     /** Đổi mật khẩu đang dùng, hoặc đặt mật khẩu đầu tiên cho tài khoản Google. */

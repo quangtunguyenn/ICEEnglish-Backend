@@ -127,7 +127,7 @@ class AccountPostgresIntegrationTest {
 
     @Test
     void migrationLoadsStarterContentSoTheSiteIsNotEmpty() throws Exception {
-        assertEquals(List.of("21", "22", "23", "24", "25"), jdbc.queryForList(
+        assertEquals(List.of("21", "22", "23", "24", "25", "26"), jdbc.queryForList(
                 "SELECT version FROM flyway_schema_history WHERE type = 'SQL' ORDER BY installed_rank", String.class));
         mvc.perform(get("/api/v1/guest/exams").param("mode", "MOCK")).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].totalQuestions").value(40)).andExpect(jsonPath("$[0].accessible").value(true));
@@ -285,6 +285,13 @@ class AccountPostgresIntegrationTest {
         assertTrue(matcher.find());
         post("/api/v1/auth/unsubscribe", Map.of("token", matcher.group(1) + "x"), null).andExpect(status().isBadRequest());
         post("/api/v1/auth/unsubscribe", Map.of("token", matcher.group(1)), null).andExpect(status().isNoContent());
+        // Ảnh đại diện chỉ nhận nhân vật có sẵn; để trống là bỏ chọn.
+        send(patch("/api/v1/account").content("{\"avatar\":\"https://evil.example/a.png\"}"), token).andExpect(status().isBadRequest());
+        send(patch("/api/v1/account").content("{\"avatar\":\"tri\"}"), token).andExpect(status().isNoContent());
+        send(get("/api/v1/auth/profile"), token).andExpect(jsonPath("$.avatar").value("tri"));
+        send(patch("/api/v1/account").content("{\"avatar\":\"\"}"), token).andExpect(status().isNoContent());
+        send(get("/api/v1/auth/profile"), token).andExpect(jsonPath("$.avatar").value(org.hamcrest.Matchers.nullValue()));
+
         send(get("/api/v1/auth/profile"), token).andExpect(jsonPath("$.weeklyEmail").value(false))
                 .andExpect(jsonPath("$.phone").value("0901234567"));
 

@@ -5,6 +5,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /** Kiểm tra và chuẩn hóa thông tin tài khoản; thông báo lỗi viết cho học sinh đọc. */
@@ -21,7 +22,17 @@ public final class AccountRules {
     private static final Pattern USERNAME = Pattern.compile("[a-z0-9][a-z0-9._+-]{2,49}");
     private static final Pattern PHONE = Pattern.compile("0\\d{9}");
 
+    /** Khớp với danh sách nhân vật ở giao diện (components/account/Avatar.jsx). */
+    private static final Set<String> AVATARS = Set.of("ice", "huy", "mai", "tri", "binh", "vy");
+
     private AccountRules() {
+    }
+
+    public static String avatar(String id) {
+        if (!AVATARS.contains(id)) {
+            throw badRequest("Chưa có ảnh đại diện này, bạn chọn lại nhé.");
+        }
+        return id;
     }
 
     public static String fullName(String raw) {

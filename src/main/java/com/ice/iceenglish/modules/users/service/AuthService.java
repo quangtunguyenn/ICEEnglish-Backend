@@ -118,6 +118,7 @@ public class AuthService {
                 .emailVerified(user.getEmailVerified())
                 .phone(user.getPhone())
                 .weeklyEmail(user.getWeeklyEmail())
+                .avatar(user.getAvatar())
                 .hasPassword(user.getPasswordHash() != null)
                 .hasGoogle(user.getGoogleSub() != null)
                 .reportToken(user.getReportToken())
