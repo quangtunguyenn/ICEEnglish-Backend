@@ -1,5 +1,6 @@
 package com.ice.iceenglish.modules.videos.controller;
 
+import com.ice.iceenglish.modules.campaign.CampaignSeatService;
 import com.ice.iceenglish.config.SecurityConfig;
 import com.ice.iceenglish.core.security.JwtAuthenticationFilter;
 import com.ice.iceenglish.modules.exams.service.ExamService;
@@ -41,6 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({SecurityConfig.class, GuestService.class, VideoVocabularyHttpTest.TestClock.class})
 class VideoVocabularyHttpTest {
     @Autowired private MockMvc mvc;
+    @MockitoBean private CampaignSeatService seats;
     @MockitoBean private com.ice.iceenglish.modules.guest.GuestAttemptRepository guestAttempts;
     @MockitoBean private VideoService videos;
     @MockitoBean private ExamService exams;
