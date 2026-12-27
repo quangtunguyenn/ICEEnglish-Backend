@@ -1,5 +1,6 @@
 package com.ice.iceenglish.modules.reading;
 
+import com.ice.iceenglish.modules.images.ImageStore;
 import com.ice.iceenglish.modules.reading.ReadingDtos.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -16,6 +17,10 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ReadingAdminController {
     private final ReadingService service;
+    private final ImageStore images;
+
+    public record CoverRequest(String url) {
+    }
 
     @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
@@ -48,5 +53,12 @@ public class ReadingAdminController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void guestAccess(@PathVariable UUID id, @RequestBody GuestAccessRequest request) {
         service.guestAccess(id, request);
+    }
+
+    /** Đổi ảnh bìa sang ảnh trong kho; gửi trống là gỡ ảnh. */
+    @PutMapping("/{id}/cover")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cover(@PathVariable UUID id, @RequestBody CoverRequest request) {
+        service.cover(id, images.ownUrlOrNull(request.url()));
     }
 }

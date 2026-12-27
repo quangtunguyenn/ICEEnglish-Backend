@@ -30,5 +30,6 @@ services:
         sync: false
       - key: DB_PASSWORD
         sync: false
-      # Tùy chọn, thêm bằng tay trong Environment khi cần (docs/free-deployment.md, mục 6, 8, 10):
-      # RESEND_API_KEY, SEPAY_API_KEY, LEAD_TELEGRAM_BOT_TOKEN, LEAD_TELEGRAM_CHAT_ID
+      # Tùy chọn, thêm bằng tay trong Environment khi cần (docs/free-deployment.md, mục 6, 8, 10, 14):
+      # RESEND_API_KEY, SEPAY_API_KEY, LEAD_TELEGRAM_BOT_TOKEN, LEAD_TELEGRAM_CHAT_ID,
+      # CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET

@@ -9,12 +9,14 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
-/** Trả thông báo lỗi dễ hiểu cho các phần tài khoản, tự học, ghi danh và cài đặt trang. */
+/** Trả thông báo lỗi dễ hiểu cho các phần tài khoản, tự học, ghi danh, cài đặt trang, kho ảnh và chiến dịch. */
 @RestControllerAdvice(basePackages = {
         "com.ice.iceenglish.modules.account",
         "com.ice.iceenglish.modules.study",
         "com.ice.iceenglish.modules.enrollment",
-        "com.ice.iceenglish.modules.site"
+        "com.ice.iceenglish.modules.site",
+        "com.ice.iceenglish.modules.images",
+        "com.ice.iceenglish.modules.campaign"
 })
 public class ApiExceptionHandler {
 

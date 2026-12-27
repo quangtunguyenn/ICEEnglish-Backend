@@ -29,7 +29,7 @@ public class SiteController {
 
     private static final int EVENTS_PER_ADDRESS = 600;
 
-    public record PhotoRequest(String dataUrl) {
+    public record PhotoRequest(String dataUrl, String url) {
     }
 
     private final SiteSettingsService settings;
@@ -79,7 +79,7 @@ public class SiteController {
     @PreAuthorize("hasAnyAuthority('ADMIN','ROLE_ADMIN')")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void savePhoto(@RequestBody PhotoRequest request, Authentication authentication) {
-        settings.saveTeacherPhoto(request.dataUrl(), authentication.getName());
+        settings.saveTeacherPhoto(request.dataUrl(), request.url(), authentication.getName());
     }
 
     @GetMapping("/admin/overview")

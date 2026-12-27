@@ -27,6 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ReadingSecurityTest {
     @Autowired private MockMvc mvc;
     @MockitoBean private ReadingService service;
+    @MockitoBean private com.ice.iceenglish.modules.images.ImageStore images;
     @MockitoBean private JwtAuthenticationFilter filter;
     private final UUID id = UUID.randomUUID();
 

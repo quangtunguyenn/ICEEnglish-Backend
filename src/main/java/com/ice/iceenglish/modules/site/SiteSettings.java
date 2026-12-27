@@ -32,6 +32,10 @@ public class SiteSettings {
     @Column(name = "teacher_photo", columnDefinition = "bytea")
     private byte[] teacherPhoto;
 
+    /** Ảnh ở kho Cloudinary. Có đường dẫn này thì teacherPhoto trống. */
+    @Column(name = "teacher_photo_url", length = 500)
+    private String teacherPhotoUrl;
+
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 

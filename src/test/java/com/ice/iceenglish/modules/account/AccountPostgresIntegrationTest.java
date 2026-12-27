@@ -62,7 +62,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
         "spring.flyway.enabled=true", "spring.flyway.baseline-on-migrate=true", "spring.flyway.baseline-version=20",
         "spring.flyway.placeholder-replacement=false", "spring.jpa.hibernate.ddl-auto=validate",
-        "app.payment.sepay-api-key=bank-secret" })
+        "app.payment.sepay-api-key=bank-secret", "app.images.cloud-name=ice-anh", "app.images.api-key=123456",
+        "app.images.api-secret=bi-mat" })
 @AutoConfigureMockMvc
 @EnabledIfEnvironmentVariable(named = "STUDENT_TEST_DB_URL", matches = ".+")
 class AccountPostgresIntegrationTest {
@@ -126,7 +127,7 @@ class AccountPostgresIntegrationTest {
 
     @Test
     void migrationLoadsStarterContentSoTheSiteIsNotEmpty() throws Exception {
-        assertEquals(List.of("21", "22", "23", "24"), jdbc.queryForList(
+        assertEquals(List.of("21", "22", "23", "24", "25"), jdbc.queryForList(
                 "SELECT version FROM flyway_schema_history WHERE type = 'SQL' ORDER BY installed_rank", String.class));
         mvc.perform(get("/api/v1/guest/exams").param("mode", "MOCK")).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].totalQuestions").value(40)).andExpect(jsonPath("$[0].accessible").value(true));
@@ -291,6 +292,44 @@ class AccountPostgresIntegrationTest {
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM study_docs d JOIN users u ON u.id = d.user_id WHERE u.email = ?",
                 Integer.class, email));
         send(get("/api/v1/auth/profile"), token).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void imagesFromTheStoreReplaceTheTeacherPhotoAndReadingCover() throws Exception {
+        String admin = token("ADMIN");
+        for (String role : List.of("MEMBER", "STUDENT", "TEACHER")) {
+            post("/api/v1/admin/images/ticket", Map.of("fileName", "a.png"), token(role)).andExpect(status().isForbidden());
+        }
+        post("/api/v1/admin/images/ticket", Map.of("fileName", "Cô Mai.jpg"), admin).andExpect(status().isOk())
+                .andExpect(jsonPath("$.fields.public_id").value(org.hamcrest.Matchers.containsString("-co-mai-")))
+                .andExpect(jsonPath("$.fields.api_key").value("123456"));
+
+        String id = "ice/8233-co-mai";
+        String url = "https://res.cloudinary.com/ice-anh/image/upload/v1/" + id + ".webp";
+        byte[] webp = "RIFF0000WEBP1234".getBytes(StandardCharsets.US_ASCII);
+        String photo = "/api/v1/admin/site/teacher-photo";
+        String dataUrl = "data:image/webp;base64," + java.util.Base64.getEncoder().encodeToString(webp);
+        send(put(photo).content(mapper.writeValueAsString(Map.of("dataUrl", dataUrl))), admin).andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1/site/teacher-photo")).andExpect(status().isOk());
+        send(put(photo).content(mapper.writeValueAsString(Map.of("url", "https://evil.example/a.webp"))), admin)
+                .andExpect(status().isBadRequest());
+        send(put(photo).content(mapper.writeValueAsString(Map.of("url", url))), admin).andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1/site")).andExpect(jsonPath("$.teacherPhotoUrl").value(url))
+                .andExpect(jsonPath("$.teacherPhotoVersion").doesNotExist()).andExpect(jsonPath("$.services.images").value(true));
+
+        UUID blog = jdbc.queryForObject("SELECT id FROM reading_blogs WHERE guest_accessible ORDER BY title LIMIT 1", UUID.class);
+        String cover = "/api/v1/admin/reading-blogs/" + blog + "/cover";
+        mvc.perform(get("/api/v1/guest/reading-blogs/" + blog)).andExpect(status().isOk());
+        send(put(cover).content(mapper.writeValueAsString(Map.of("url", url))), admin).andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1/guest/reading-blogs/" + blog)).andExpect(jsonPath("$.blog.coverImageUrl").value(url));
+        send(put(cover.replace(blog.toString(), UUID.randomUUID().toString())).content("{}"), admin).andExpect(status().isNotFound());
+
+        send(delete("/api/v1/admin/images").param("id", id), admin).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("ảnh giảng viên, bài đọc hiểu")));
+        send(put(cover).content("{}"), admin).andExpect(status().isNoContent());
+        send(put(photo).content("{}"), admin).andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1/site")).andExpect(jsonPath("$.teacherPhotoUrl").doesNotExist());
+        send(delete("/api/v1/admin/images").param("id", "sample"), admin).andExpect(status().isBadRequest());
     }
 
     @Test

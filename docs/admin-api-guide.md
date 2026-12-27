@@ -479,3 +479,15 @@ Chỉ ADMIN trừ khi ghi khác. Kiểu dữ liệu đầy đủ nằm ở các 
 | Bài hằng tuần | `GET /api/v1/admin/campaign/rounds`, `PUT, DELETE .../rounds/{week}`, `GET .../rounds/{week}/stats`, `POST .../import` |
 | Số liệu thứ Hai | `GET /api/v1/admin/campaign/report`, `PATCH .../report/{week}` |
 | Phiếu giữ chỗ | `GET /api/v1/admin/campaign/seats`, `PATCH, DELETE .../seats/{id}` |
+
+### Kho ảnh (Cloudinary)
+
+| Việc | Endpoint |
+| --- | --- |
+| Danh sách ảnh, 30 ảnh mỗi lượt | `GET /api/v1/admin/images?cursor=` |
+| Xin vé tải ảnh, body `{"fileName":"..."}` | `POST /api/v1/admin/images/ticket` |
+| Xóa ảnh; ảnh đang dùng thì trả 409 kèm nơi dùng | `DELETE /api/v1/admin/images?id=ice/...` |
+| Đổi ảnh bìa bài đọc, body `{"url":"..."}` hoặc `{}` để gỡ | `PUT /api/v1/admin/reading-blogs/{id}/cover` |
+
+Vé có `uploadUrl` và `fields`: gửi `multipart/form-data` gồm các `fields` rồi tới `file` thẳng tới `uploadUrl`. Chèn ảnh
+vào đề bằng `![mô tả ảnh](đường dẫn Cloudinary)`.

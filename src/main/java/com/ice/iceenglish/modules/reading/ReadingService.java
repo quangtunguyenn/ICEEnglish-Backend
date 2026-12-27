@@ -266,6 +266,13 @@ public class ReadingService {
         evictReadingCaches();
     }
 
+    @Transactional
+    public void cover(UUID id, String url) {
+        int changed = jdbc.update("UPDATE reading_blogs SET cover_image_url=?,updated_at=now() WHERE id=?", url, id);
+        if (changed == 0) throw error(HttpStatus.NOT_FOUND, "Không tìm thấy bài đọc.");
+        evictReadingCaches();
+    }
+
     private void evictReadingCaches() {
         cacheRegistry.evictAfterCommit(publishedBlogs, pages, topicList);
     }

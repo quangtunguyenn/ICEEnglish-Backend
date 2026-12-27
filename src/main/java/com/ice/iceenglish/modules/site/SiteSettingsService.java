@@ -7,6 +7,7 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.ice.iceenglish.core.cache.CacheRegistry;
 import com.ice.iceenglish.core.mail.Mailer;
 import com.ice.iceenglish.modules.account.AccountRules;
+import com.ice.iceenglish.modules.images.ImageStore;
 import com.ice.iceenglish.modules.site.SiteInfo.Bank;
 import com.ice.iceenglish.modules.site.SiteInfo.Campaign;
 import com.ice.iceenglish.modules.site.SiteInfo.Teacher;
@@ -27,11 +28,11 @@ import java.util.regex.Pattern;
 public class SiteSettingsService {
 
     /** Trạng thái các dịch vụ kèm theo, để trang quản trị chỉ ra việc còn thiếu. */
-    public record Services(boolean email, boolean telegram, boolean autoPayment) {
+    public record Services(boolean email, boolean telegram, boolean autoPayment, boolean images) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record View(SiteInfo info, String teacherPhotoVersion, Services services, LocalDateTime updatedAt) {
+    public record View(SiteInfo info, String teacherPhotoVersion, String teacherPhotoUrl, Services services, LocalDateTime updatedAt) {
     }
 
     public record SaveRequest(SiteInfo info) {
@@ -48,13 +49,14 @@ public class SiteSettingsService {
     private final ObjectMapper mapper;
     private final CacheRegistry cacheRegistry;
     private final Mailer mailer;
+    private final ImageStore images;
     private final Clock serverClock;
     private final boolean telegram;
     private final boolean autoPayment;
     private final Cache<String, View> cache;
 
     public SiteSettingsService(SiteSettingsRepository repository, ObjectMapper mapper, CacheRegistry cacheRegistry,
-            Mailer mailer, Clock serverClock,
+            Mailer mailer, ImageStore images, Clock serverClock,
             @Value("${app.lead.telegram-bot-token:}") String telegramToken,
             @Value("${app.lead.telegram-chat-id:}") String telegramChat,
             @Value("${app.payment.sepay-api-key:}") String sepayKey) {
@@ -62,6 +64,7 @@ public class SiteSettingsService {
         this.mapper = mapper;
         this.cacheRegistry = cacheRegistry;
         this.mailer = mailer;
+        this.images = images;
         this.serverClock = serverClock;
         this.telegram = !telegramToken.isBlank() && !telegramChat.isBlank();
         this.autoPayment = !sepayKey.isBlank();
@@ -72,13 +75,14 @@ public class SiteSettingsService {
         return cacheRegistry.getOrLoad(cache, "site", () -> repository.findById(SiteSettings.ID)
                 .map(row -> new View(read(row.getData()),
                         row.getTeacherPhoto() == null ? null : Integer.toHexString(java.util.Arrays.hashCode(row.getTeacherPhoto())),
-                        services(), row.getUpdatedAt()))
-                .orElseGet(() -> new View(SiteInfo.empty(), null, services(), null)));
+                        row.getTeacherPhotoUrl(), services(), row.getUpdatedAt()))
+                .orElseGet(() -> new View(SiteInfo.empty(), null, null, services(), null)));
     }
 
     public View forVisitors() {
         View view = current();
-        return new View(view.info().forVisitors(), view.teacherPhotoVersion(), view.services(), view.updatedAt());
+        return new View(view.info().forVisitors(), view.teacherPhotoVersion(), view.teacherPhotoUrl(), view.services(),
+                view.updatedAt());
     }
 
     /** null khi chưa bật đăng nhập bằng Google. */
@@ -97,11 +101,15 @@ public class SiteSettingsService {
         store(row, username);
     }
 
-    /** Ảnh gửi dạng "data:image/webp;base64,..." do trình duyệt đã thu nhỏ; gửi trống là gỡ ảnh. */
+    /**
+     * Ảnh là đường dẫn trong kho Cloudinary, hoặc "data:image/webp;base64,..." do trình duyệt đã thu nhỏ khi chưa bật
+     * kho ảnh. Gửi trống cả hai là gỡ ảnh.
+     */
     @Transactional
-    public void saveTeacherPhoto(String dataUrl, String username) {
+    public void saveTeacherPhoto(String dataUrl, String url, String username) {
         SiteSettings row = row();
-        if (dataUrl == null || dataUrl.isBlank()) {
+        row.setTeacherPhotoUrl(images.ownUrlOrNull(url));
+        if (row.getTeacherPhotoUrl() != null || dataUrl == null || dataUrl.isBlank()) {
             row.setTeacherPhoto(null);
         } else {
             String prefix = "data:image/webp;base64,";
@@ -146,7 +154,7 @@ public class SiteSettingsService {
     }
 
     private Services services() {
-        return new Services(mailer.isEnabled(), telegram, autoPayment);
+        return new Services(mailer.isEnabled(), telegram, autoPayment, images.isEnabled());
     }
 
     static SiteInfo clean(SiteInfo input) {
