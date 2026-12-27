@@ -21,6 +21,9 @@ Base URL: `/api/v1`. Dữ liệu là JSON. Bảng yêu cầu tư vấn độc l�
 - `phoneNumberRequest`: chuỗi bắt buộc, tối đa 30 ký tự sau khi bỏ khoảng trắng đầu/cuối; dùng chuỗi để giữ số 0 ở đầu.
 - Server tự gán `dateRequest` và `status`; không gửi các trường này.
 
+- Gửi lại cùng họ tên và số điện thoại trong 10 phút khi yêu cầu trước chưa xử lý sẽ cập nhật chính yêu cầu đó, không tạo dòng trùng.
+- Khi đã cấu hình Telegram, server báo ngay cho người phụ trách. Tin nhắn không chứa họ tên và số điện thoại.
+
 Response `201 Created`:
 
 ```json
@@ -66,5 +69,6 @@ Có thể đổi lại thành `NOT_DONE`. Response `200 OK` là object yêu cầ
 - `401 Unauthorized`: thiếu token hợp lệ khi đọc hoặc cập nhật.
 - `403 Forbidden`: đã đăng nhập nhưng không phải ADMIN/TEACHER.
 - `404 Not Found`: không tìm thấy yêu cầu khi cập nhật.
+- `429 Too Many Requests`: quá 30 lượt gửi trong 10 phút từ một địa chỉ mạng, hoặc quá 300 lượt toàn hệ thống. Giao diện nên mời gọi điện trực tiếp.
 
 Áp dụng migration `src/main/resources/db/migration/V10__Create_consultation_requests.sql` theo quy trình triển khai database của dự án; Hibernate `ddl-auto=update` cũng có thể tạo bảng nhưng không thay thế đầy đủ các ràng buộc và index của migration.

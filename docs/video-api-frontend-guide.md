@@ -55,9 +55,9 @@ Mẫu file: `samples/learning-bundle-sample.json`.
 ```
 
 Quy tắc:
-- Bắt buộc: `video.title`, `video.videoUrl`. `video.type` nhận `lecture`, `practice`, `exam_tips` (không phân biệt hoa/thường); nếu bỏ trống thì mặc định `lecture` để tương thích các bundle cũ.
+- Bắt buộc: `video.title`. `video.videoUrl` là tùy chọn; bài học không có video phải có `homework` hoặc ít nhất 1 mục `vocabularies`. `video.type` nhận `lecture`, `practice`, `exam_tips` (không phân biệt hoa/thường); nếu bỏ trống thì mặc định `lecture` để tương thích các bundle cũ.
 - `video.position` là tùy chọn; nếu bỏ qua sẽ là `null`. Khi có giá trị, dùng dạng `1` hoặc `1.1` (ví dụ `2.10`), phải duy nhất và được so sánh theo từng phần số nguyên.
-- Với `lecture`, bắt buộc có `homework` với ít nhất 1 câu hỏi và ít nhất 1 `vocabularies`.
+- Với `lecture` có `videoUrl`, bắt buộc có `homework` với ít nhất 1 câu hỏi và ít nhất 1 `vocabularies`.
 - Với `practice` hoặc `exam_tips`, có thể bỏ `homework` và/hoặc `vocabularies`; các phần này vẫn được import nếu có gửi. Khi không có homework, response `homeworkId` là `null`; khi không có từ vựng, `vocabularyCount` là `0`.
 - Câu hỏi có thể dùng `options: {A,B,C,D}` hoặc các trường `optA..optD`. Đáp án đúng: `correctOption` (hoặc `correctOpt`), chỉ nhận `A`/`B`/`C`/`D`.
 - `answers_url` lấy từ `homework.answers_url`; nếu không có thì lấy `video.answers_url`.
@@ -98,7 +98,7 @@ Lưu ý: danh sách này **không** có `answers_url` (URL đáp án thuộc v�
 
 ```json
 [
-  { "video_id": "uuid", "title": "CHUYEN DE 1 - THI DONG TU", "position": "1.1" }
+  { "video_id": "uuid", "title": "CHUYEN DE 1 - THI DONG TU", "position": "1.1", "type": "lecture", "has_video": true, "has_homework": true, "vocabulary_count": 14 }
 ]
 ```
 
@@ -106,7 +106,7 @@ Dùng `video_id` để gọi `GET /videos/{videoId}/vocabularies`.
 
 ### 1.3.1 Quyền truy cập guest
 
-Danh sách dành cho khách là `GET /guest/videos` (không cần token), trả tất cả video với `videoId`, `title`, `position`, `accessible`. Frontend hiển thị cả video khóa; chỉ cho khách mở nội dung khi `accessible: true`. Nếu khách gọi trực tiếp API nội dung hoặc homework của video khóa, backend trả `403`; video không tồn tại trả `404`.
+Danh sách dành cho khách là `GET /guest/videos` (không cần token), trả tất cả video với `videoId`, `title`, `position`, `accessible`, `type`, `hasVideo`, `hasHomework`, `vocabularyCount`. Frontend hiển thị cả video khóa; chỉ cho khách mở nội dung khi `accessible: true`. Nếu khách gọi trực tiếp API nội dung hoặc homework của video khóa, backend trả `403`; video không tồn tại trả `404`.
 
 Admin bật/tắt quyền truy cập guest cho từng video:
 
@@ -159,7 +159,7 @@ phép gọi API này.
 {
   "videoId": "uuid",
   "title": "CHUYEN DE 1 - THI DONG TU",
-  "videoUrl": "https://www.youtube.com/watch?v=...",
+  "videoUrl": "https://www.youtube.com/watch?v=... (chuỗi rỗng nếu bài học không có video)",
   "documentUrl": "https://drive.google.com/...",
   "homework": { "...xem 1.6..." },
   "vocabularies": [ {

@@ -1,5 +1,22 @@
 # API lịch sử làm bài luyện đề
 
+## Tổng quan tiến bộ
+
+`GET /api/v1/submissions/progress` (tài khoản học sinh) trả một lần đủ dữ liệu cho góc học tập:
+
+```json
+{
+  "practicedExamCount": 5,
+  "mockExamCount": 1,
+  "submissionsThisWeek": 3,
+  "recent": [{ "submissionId": "uuid", "examId": "uuid", "examTitle": "Đề luyện 05", "mode": "GENERAL_EXAM", "totalCorrect": 31, "totalQuestions": 40, "score": 7.75, "submittedAt": "2026-12-27T20:10:00+07:00" }],
+  "inProgress": [{ "examId": "uuid", "examTitle": "Đề luyện 01", "mode": "GENERAL_EXAM", "startedAt": "2026-12-27T20:15:00+07:00" }],
+  "partAccuracy": [{ "partType": "CLOZE_TEST", "answered": 48, "correct": 31 }]
+}
+```
+
+`recent` xếp mới nhất trước. `inProgress` chỉ gồm lượt chưa nộp còn làm tiếp được. `partAccuracy` tính trên các lượt nộp gần nhất.
+
 Danh sách đề phục vụ `GENERAL_EXAM` và `MOCK`; lịch sử luyện đề bên dưới áp dụng
 cho `GENERAL_EXAM`. Responses được trả trực tiếp dưới dạng JSON, theo quy ước
 hiện tại của backend (không có wrapper `data`).

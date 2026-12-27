@@ -13,4 +13,12 @@ public class VideoTitleResponse {
     UUID videoId;
     String title;
     String position;
+    /** lecture, practice hoặc exam_tips. */
+    String type;
+    @JsonProperty("has_video")
+    boolean hasVideo;
+    @JsonProperty("has_homework")
+    boolean hasHomework;
+    @JsonProperty("vocabulary_count")
+    long vocabularyCount;
 }

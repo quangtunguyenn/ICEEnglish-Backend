@@ -20,6 +20,15 @@ public interface VocabularyRepository extends JpaRepository<Vocabulary, UUID> {
     @Query(value = "select * from vocabularies order by random()", nativeQuery = true)
     List<Vocabulary> findRandomVocabularyOptions(Pageable pageable);
 
+    @Query("select v.video.id as videoId, count(v) as total from Vocabulary v "
+            + "where v.video is not null group by v.video.id")
+    List<VideoVocabularyCount> countByVideo();
+
+    interface VideoVocabularyCount {
+        UUID getVideoId();
+        Long getTotal();
+    }
+
     @Modifying
     @Query("delete from Vocabulary v where v.video.id = :videoId")
     int deleteByVideoId(@Param("videoId") UUID videoId);

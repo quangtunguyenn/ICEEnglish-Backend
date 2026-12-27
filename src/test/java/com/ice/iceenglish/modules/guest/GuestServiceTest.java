@@ -173,8 +173,8 @@ class GuestServiceTest {
     @Test
     void listsAllVideoTitlesAndBlocksLockedContent() {
         when(videos.getAllGuestTitles()).thenReturn(List.of(
-                new VideoGuestTitleResponse(videoId, "Sample", "1.1", true),
-                new VideoGuestTitleResponse(otherVideoId, "Locked", null, false)));
+                new VideoGuestTitleResponse(videoId, "Sample", "1.1", true, "lecture", true, true, 12),
+                new VideoGuestTitleResponse(otherVideoId, "Locked", null, false, "practice", false, false, 0)));
         doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN,
                 "Video này dành cho học viên ICE English."))
                 .when(videos).requireGuestAccess(otherVideoId);

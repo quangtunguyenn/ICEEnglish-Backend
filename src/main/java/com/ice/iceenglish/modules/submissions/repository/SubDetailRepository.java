@@ -1,5 +1,6 @@
 package com.ice.iceenglish.modules.submissions.repository;
 
+import com.ice.iceenglish.modules.exams.enums.PartType;
 import com.ice.iceenglish.modules.submissions.dto.SubmissionAnswer;
 import com.ice.iceenglish.modules.submissions.entity.SubDetail;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -36,6 +37,18 @@ public interface SubDetailRepository extends JpaRepository<SubDetail, UUID> {
             + "d.isCorrect as correct from SubDetail d where d.submission.id in :submissionIds")
     List<MockQuestionAnswerData> findMockQuestionAnswerDataBySubmissionIds(
             @Param("submissionIds") List<UUID> submissionIds);
+
+    @Query("select p.partType as partType, count(d) as answered, "
+            + "sum(case when d.isCorrect = true then 1 else 0 end) as correct "
+            + "from SubDetail d join d.question q join q.part p "
+            + "where d.submission.id in :submissionIds group by p.partType")
+    List<PartAccuracyData> findPartAccuracyBySubmissionIds(@Param("submissionIds") List<UUID> submissionIds);
+
+    interface PartAccuracyData {
+        PartType getPartType();
+        Long getAnswered();
+        Long getCorrect();
+    }
 
     interface MockQuestionAnswerData {
         UUID getQuestionId();

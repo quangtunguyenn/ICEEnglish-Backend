@@ -158,6 +158,63 @@ class VideoVocabularyTest {
     }
 
     @Test
+    void lessonMayContainOnlyVocabularyWithoutAnyVideoLink() {
+        when(videos.save(any())).thenAnswer(inv -> {
+            Video video = inv.getArgument(0);
+            video.setId(UUID.randomUUID());
+            return video;
+        });
+        String json = """
+                {"video":{"title":"Green living"},
+                 "vocabularies":[{"word":"sustainable","meaning":"bền vững"}]}
+                """;
+
+        var response = service.createLearningBundle(file(json), "teacher");
+
+        assertNull(response.getHomeworkId());
+        assertEquals(1, response.getVocabularyCount());
+        ArgumentCaptor<Video> captured = ArgumentCaptor.forClass(Video.class);
+        verify(videos).save(captured.capture());
+        assertEquals("", captured.getValue().getVideoUrl());
+
+        ResponseStatusException empty = assertThrows(ResponseStatusException.class,
+                () -> service.createLearningBundle(file("{\"video\":{\"title\":\"Trống\",\"videoUrl\":\" \"}}"), "teacher"));
+        assertEquals(400, empty.getStatusCode().value());
+        ResponseStatusException untitled = assertThrows(ResponseStatusException.class,
+                () -> service.createLearningBundle(file("{\"video\":{\"videoUrl\":\"https://example.com/v\"}}"), "teacher"));
+        assertEquals("video.title: bắt buộc.", untitled.getReason());
+    }
+
+    @Test
+    void lessonTitlesTellWhatEachLessonContains() {
+        UUID lecture = UUID.randomUUID();
+        UUID words = UUID.randomUUID();
+        when(videos.findAllInDisplayOrder()).thenReturn(List.of(
+                Video.builder().id(lecture).title("Lecture").videoUrl("https://youtu.be/x").guestAccessible(true).build(),
+                Video.builder().id(words).title("Words").videoUrl("").videoType(VideoType.EXAM_TIPS).build()));
+        VocabularyRepository.VideoVocabularyCount count = mock(VocabularyRepository.VideoVocabularyCount.class);
+        when(count.getVideoId()).thenReturn(words);
+        when(count.getTotal()).thenReturn(24L);
+        when(vocabularies.countByVideo()).thenReturn(List.of(count));
+        when(exams.findVideoIdsByExamType(com.ice.iceenglish.modules.exams.enums.ExamType.HOMEWORK))
+                .thenReturn(List.of(lecture));
+
+        List<VideoTitleResponse> titles = service.getAllTitles();
+
+        assertEquals("lecture", titles.get(0).getType());
+        assertTrue(titles.get(0).isHasVideo());
+        assertTrue(titles.get(0).isHasHomework());
+        assertEquals(0, titles.get(0).getVocabularyCount());
+        assertEquals("exam_tips", titles.get(1).getType());
+        assertFalse(titles.get(1).isHasVideo());
+        assertEquals(24, titles.get(1).getVocabularyCount());
+        var guestTitles = service.getAllGuestTitles();
+        assertTrue(guestTitles.get(0).accessible());
+        assertFalse(guestTitles.get(1).hasVideo());
+        assertEquals(24, guestTitles.get(1).vocabularyCount());
+    }
+
+    @Test
     void bundlePositionIsOptionalAndNumericComponentsAreStored() {
         when(videos.save(any())).thenAnswer(inv -> {
             Video video = inv.getArgument(0);

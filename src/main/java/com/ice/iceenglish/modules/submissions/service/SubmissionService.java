@@ -14,6 +14,7 @@ import com.ice.iceenglish.modules.submissions.dto.HomeworkReviewResponse;
 import com.ice.iceenglish.modules.submissions.dto.AnswerUrlResponse;
 import com.ice.iceenglish.modules.submissions.dto.PracticeHistoryResponse;
 import com.ice.iceenglish.modules.submissions.dto.StartExamResponse;
+import com.ice.iceenglish.modules.submissions.dto.StudentProgressResponse;
 import com.ice.iceenglish.modules.submissions.dto.SubmissionAnswer;
 import com.ice.iceenglish.modules.submissions.dto.SubmissionScoreResponse;
 import com.ice.iceenglish.modules.submissions.dto.SubmitExamRequest;
@@ -39,8 +40,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.time.Clock;
+import java.time.DayOfWeek;
 import java.time.OffsetDateTime;
 import java.time.Duration;
+import java.time.temporal.TemporalAdjusters;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -51,6 +54,9 @@ import static com.ice.iceenglish.modules.submissions.service.ExamResultAssembler
 @Service
 @RequiredArgsConstructor
 public class SubmissionService {
+
+    private static final List<String> PROGRESS_MODES = List.of("GENERAL_EXAM", "MOCK");
+    private static final int PROGRESS_RECENT_SIZE = 20;
 
     private final SubmissionRepository submissionRepository;
     private final SubDetailRepository subDetailRepository;
@@ -265,6 +271,48 @@ public class SubmissionService {
         return submissionRepository
                 .findByUserIdAndModeAndSubmittedAtIsNotNull(user.getId(), "MOCK", pageable)
                 .map(ExamResultAssembler::toScoreResponse);
+    }
+
+    /** Dữ liệu cho góc học tập: các lượt gần đây, lượt đang dở và tỉ lệ đúng theo dạng bài. */
+    @Transactional(readOnly = true)
+    public StudentProgressResponse getProgress(String username) {
+        UUID userId = requireStudentAndGet(username).getId();
+        List<Submission> recent = submissionRepository.findRecentSubmitted(
+                userId, PROGRESS_MODES, PageRequest.of(0, PROGRESS_RECENT_SIZE));
+        Map<String, Long> examCounts = submissionRepository.countSubmittedExamsByMode(userId, PROGRESS_MODES)
+                .stream().collect(Collectors.toMap(SubmissionRepository.ModeExamCount::getMode,
+                        SubmissionRepository.ModeExamCount::getExams));
+        LocalDateTime weekStart = LocalDateTime.now(serverClock).toLocalDate()
+                .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).atStartOfDay();
+        List<StudentProgressResponse.PartAccuracy> accuracy = recent.isEmpty() ? List.of()
+                : subDetailRepository.findPartAccuracyBySubmissionIds(recent.stream().map(Submission::getId).toList())
+                        .stream()
+                        .map(row -> new StudentProgressResponse.PartAccuracy(
+                                row.getPartType().name(), row.getAnswered(), row.getCorrect()))
+                        .toList();
+        List<StudentProgressResponse.InProgressExam> inProgress = submissionRepository.findUnsubmitted(
+                        userId, PROGRESS_MODES, ExamStatus.PUBLISHED, PageRequest.of(0, 10)).stream()
+                .filter(submission -> !isExpired(submission))
+                .map(submission -> new StudentProgressResponse.InProgressExam(submission.getExam().getId(),
+                        submission.getExam().getTitle(), submission.getMode(), toVietnamTime(submission.getStartedAt())))
+                .limit(3)
+                .toList();
+        return new StudentProgressResponse(
+                examCounts.getOrDefault("GENERAL_EXAM", 0L),
+                examCounts.getOrDefault("MOCK", 0L),
+                submissionRepository.countByUserIdAndModeInAndSubmittedAtGreaterThanEqual(
+                        userId, PROGRESS_MODES, weekStart),
+                recent.stream().map(SubmissionService::toRecentSubmission).toList(),
+                inProgress,
+                accuracy);
+    }
+
+    private static StudentProgressResponse.RecentSubmission toRecentSubmission(Submission submission) {
+        int totalCorrect = Optional.ofNullable(submission.getTotalCorrect()).orElse(0);
+        return new StudentProgressResponse.RecentSubmission(submission.getId(), submission.getExam().getId(),
+                submission.getExam().getTitle(), submission.getMode(), totalCorrect,
+                Optional.ofNullable(submission.getTotalQuestions()).orElse(0),
+                totalCorrect * POINTS_PER_CORRECT_ANSWER, toVietnamTime(submission.getSubmittedAt()));
     }
 
     @Transactional(readOnly = true)

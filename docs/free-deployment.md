@@ -88,6 +88,26 @@ pg_restore --no-owner --no-acl -d "<database mới, trống>" db.dump
 - [ ] Workflow backup chạy tay thành công.
 - [ ] PostHog nhận `$pageview`, `guest_exam_started`, `guest_exam_submitted`, `consultation_submitted`.
 
+## 6. Báo có học sinh xin tư vấn qua Telegram (tùy chọn, miễn phí)
+
+1. Trong Telegram, mở **@BotFather**, gửi `/newbot`, đặt tên. BotFather trả về một **token**.
+2. Mở bot vừa tạo và gửi cho nó một tin bất kỳ. Muốn nhiều người cùng nhận thì tạo nhóm rồi thêm bot vào nhóm.
+3. Mở **@userinfobot** để lấy **id** của mình (nhóm: thêm `@RawDataBot` vào nhóm, lấy số `chat.id`, thường bắt đầu bằng dấu trừ,
+   rồi xóa bot đó khỏi nhóm).
+4. Render > `iceenglish-api` > **Environment** > thêm `LEAD_TELEGRAM_BOT_TOKEN` và `LEAD_TELEGRAM_CHAT_ID` > **Save, rebuild, and deploy**.
+5. Gửi thử một đăng ký trên website. Tin nhắn chỉ có năm sinh và mục tiêu; họ tên và số điện thoại xem trong trang quản trị.
+
+Token cho phép người khác điều khiển bot: không gửi qua chat, không commit vào repo.
+
+## 7. Nội dung khởi đầu
+
+Đăng nhập trang quản trị. Khi website chưa có đề, trang **Tổng quan** hiện nút **Nạp bộ khởi đầu**: bấm một lần là có 1 đề luyện,
+1 đề thi thử, 1 bài học có bài tập, 3 bộ từ vựng và 2 bài đọc do ICE English tự soạn, đăng sẵn và mở miễn phí cho khách (trừ bài học có
+bài tập và một bài đọc dành cho học viên). Mạng đứt giữa chừng thì bấm **Nạp tiếp**, bài đã có không bị trùng.
+
+**Giáo viên đọc lại các đề trong mục Đề thi → Xem trước.** Đề chưa ưng thì bấm **Gỡ đề**. File gốc nằm ở
+`frontend/ICEEnglishFrontend/src/content/starter`.
+
 ## Khi nào nâng cấp
 
 Database trên 700 MB; Neon dùng quá 80% giờ hoặc băng thông tháng; thường xuyên trên 100 học sinh cùng lúc; hoặc bắt đầu

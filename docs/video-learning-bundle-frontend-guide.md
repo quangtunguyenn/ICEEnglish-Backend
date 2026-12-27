@@ -15,8 +15,8 @@ Authorization: Bearer <token>
 
 ```json
 [
-  { "video_id": "uuid-1", "title": "CHUYÊN ĐỀ 1", "position": "1" },
-  { "video_id": "uuid-2", "title": "MẸO LÀM BÀI", "position": null }
+  { "video_id": "uuid-1", "title": "CHUYÊN ĐỀ 1", "position": "1", "type": "lecture", "has_video": true, "has_homework": true, "vocabulary_count": 14 },
+  { "video_id": "uuid-2", "title": "TỪ VỰNG SỐNG XANH", "position": null, "type": "practice", "has_video": false, "has_homework": false, "vocabulary_count": 12 }
 ]
 ```
 
@@ -28,10 +28,12 @@ GET /api/v1/guest/videos
 
 ```json
 [
-  { "videoId": "uuid-1", "title": "CHUYÊN ĐỀ 1", "position": "1", "accessible": true },
-  { "videoId": "uuid-2", "title": "MẸO LÀM BÀI", "position": null, "accessible": false }
+  { "videoId": "uuid-1", "title": "CHUYÊN ĐỀ 1", "position": "1", "accessible": true, "type": "lecture", "hasVideo": true, "hasHomework": true, "vocabularyCount": 14 },
+  { "videoId": "uuid-2", "title": "TỪ VỰNG SỐNG XANH", "position": null, "accessible": false, "type": "practice", "hasVideo": false, "hasHomework": false, "vocabularyCount": 12 }
 ]
 ```
+
+`has_video`, `has_homework` và `vocabulary_count` cho biết bài học có gì bên trong để giao diện chỉ hiện đúng phần có nội dung.
 
 API guest không cần token và trả ID/title của tất cả video. Dùng `accessible` để xác định khách có được mở nội dung hay không. Danh sách không trả URL video/tài liệu.
 
@@ -53,7 +55,7 @@ Gửi file JSON trong field `file`. Trường `video.type` quyết định yêu 
 | `practice` | Giải bài tập cụ thể | Tùy chọn | Tùy chọn |
 | `exam_tips` | Mẹo làm bài | Tùy chọn | Tùy chọn |
 
-`video.title` và `video.videoUrl` luôn bắt buộc. `video.type` không phân biệt chữ hoa/thường. Nếu bỏ trường `type`, backend mặc định là `lecture` để các bundle cũ tiếp tục tuân theo validation trước đây. `video.position` là tùy chọn; nếu bỏ qua, giá trị mặc định là `null`.
+`video.title` luôn bắt buộc. `video.videoUrl` là tùy chọn: bài học không có video (chỉ từ vựng hoặc bài tập) thì bỏ trường này, khi đó hai cột bắt buộc trong bảng trên không áp dụng nhưng phải có ít nhất homework hoặc một từ vựng. Bài học không có video trả `videoUrl` là chuỗi rỗng. `video.type` không phân biệt chữ hoa/thường. Nếu bỏ trường `type`, backend mặc định là `lecture` để các bundle cũ tiếp tục tuân theo validation trước đây. `video.position` là tùy chọn; nếu bỏ qua, giá trị mặc định là `null`.
 
 Ví dụ bundle chỉ có video:
 
@@ -114,6 +116,6 @@ Gửi `false` để khóa video. Response là `204 No Content`; video mới mặ
 
 Khách chỉ mở được video có `accessible: true` trong `GET /api/v1/guest/videos`. Các request guest lấy learning content, từ vựng hoặc homework của video bị khóa trả `403 Forbidden`; ID không tồn tại trả `404`.
 
-`video.type` được lưu trong database, nhưng chưa được thêm vào response của các API video hiện có để giữ nguyên cấu trúc response. Migration `V14__Add_video_type.sql` đặt các video cũ thành `LECTURE`.
+`video.type` có trong response của `GET /videos/titles` và `GET /guest/videos` (chữ thường). Migration `V14__Add_video_type.sql` đặt các video cũ thành `LECTURE`.
 
 Áp dụng migration `V15__Add_video_position.sql` trước khi deploy phiên bản có sắp xếp video. Video cũ giữ `position: null` và vì vậy vẫn xuất hiện cuối danh sách theo thời gian tạo.

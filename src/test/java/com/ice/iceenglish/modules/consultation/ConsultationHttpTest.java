@@ -2,6 +2,7 @@ package com.ice.iceenglish.modules.consultation;
 
 import com.ice.iceenglish.config.SecurityConfig;
 import com.ice.iceenglish.core.security.JwtAuthenticationFilter;
+import com.ice.iceenglish.core.security.RequestThrottle;
 import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,12 +25,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(ConsultationController.class)
-@Import({SecurityConfig.class, ConsultationService.class})
+@Import({SecurityConfig.class, ConsultationService.class, RequestThrottle.class})
 class ConsultationHttpTest {
     @Autowired private MockMvc mvc;
     @MockitoBean private ConsultationRequestRepository repository;
     @MockitoBean private JwtAuthenticationFilter filter;
     @MockitoBean private Clock clock;
+    @MockitoBean private LeadNotifier notifier;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -104,6 +106,22 @@ class ConsultationHttpTest {
         mvc.perform(patch("/api/v1/consultation-requests/{id}/status", UUID.randomUUID())
                 .contentType("application/json").content("{\"status\":\"DONE\"}"))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void floodingFromOneAddressIsRejectedWithoutAffectingOthers() throws Exception {
+        String body = "{\"studentFullname\":\"An\",\"bod\":2009,\"targetGrade\":8,\"phoneNumberRequest\":\"0901234567\"}";
+        for (int i = 0; i < 30; i++) {
+            mvc.perform(post("/api/v1/consultation-requests").header("X-Forwarded-For", "203.0.113.7, 10.0.0.1")
+                    .contentType("application/json").content(body)).andExpect(status().isCreated());
+        }
+        mvc.perform(post("/api/v1/consultation-requests").header("X-Forwarded-For", "203.0.113.7, 10.0.0.1")
+                .contentType("application/json").content(body))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("gọi trực tiếp")));
+        mvc.perform(post("/api/v1/consultation-requests").header("X-Forwarded-For", "203.0.113.8")
+                .contentType("application/json").content(body)).andExpect(status().isCreated());
+        verify(notifier, times(31)).newLead(any());
     }
 
     @Test

@@ -44,12 +44,15 @@ class GuestSecurityTest {
     @Test
     void guestListIsPublicButStudentApiStillRequiresAuthentication() throws Exception {
         UUID id = UUID.randomUUID();
-        when(service.listVideos()).thenReturn(List.of(new GuestService.GuestVideo(id, "Sample", "2.3", true)));
+        when(service.listVideos()).thenReturn(List.of(new GuestService.GuestVideo(
+                id, "Sample", "2.3", true, "lecture", true, true, 12)));
         mvc.perform(get("/api/v1/guest/videos"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].accessible").value(true))
                 .andExpect(jsonPath("$[0].videoId").value(id.toString()))
                 .andExpect(jsonPath("$[0].position").value("2.3"))
+                .andExpect(jsonPath("$[0].hasVideo").value(true))
+                .andExpect(jsonPath("$[0].vocabularyCount").value(12))
                 .andExpect(jsonPath("$[0].videoUrl").doesNotExist());
         mvc.perform(get("/api/v1/videos")).andExpect(status().isUnauthorized());
     }

@@ -1,5 +1,6 @@
 package com.ice.iceenglish.modules.submissions.repository;
 
+import com.ice.iceenglish.modules.exams.enums.ExamStatus;
 import com.ice.iceenglish.modules.submissions.entity.Submission;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
@@ -89,6 +90,29 @@ public interface SubmissionRepository extends JpaRepository<Submission, UUID> {
         Integer getTotalCorrect();
         Integer getTotalQuestions();
     }
+
+    @Query("select s from Submission s join fetch s.exam where s.user.id = :userId and s.mode in :modes "
+            + "and s.submittedAt is not null order by s.submittedAt desc, s.id desc")
+    List<Submission> findRecentSubmitted(
+            @Param("userId") UUID userId, @Param("modes") List<String> modes, Pageable pageable);
+
+    @Query("select s from Submission s join fetch s.exam e where s.user.id = :userId and s.mode in :modes "
+            + "and s.submittedAt is null and e.status = :status order by s.startedAt desc, s.id desc")
+    List<Submission> findUnsubmitted(@Param("userId") UUID userId, @Param("modes") List<String> modes,
+            @Param("status") ExamStatus status, Pageable pageable);
+
+    @Query("select s.mode as mode, count(distinct s.exam.id) as exams from Submission s "
+            + "where s.user.id = :userId and s.mode in :modes and s.submittedAt is not null group by s.mode")
+    List<ModeExamCount> countSubmittedExamsByMode(
+            @Param("userId") UUID userId, @Param("modes") List<String> modes);
+
+    interface ModeExamCount {
+        String getMode();
+        Long getExams();
+    }
+
+    long countByUserIdAndModeInAndSubmittedAtGreaterThanEqual(
+            UUID userId, List<String> modes, LocalDateTime submittedAt);
 
     Optional<Submission> findByIdAndUserUsername(UUID id, String username);
 

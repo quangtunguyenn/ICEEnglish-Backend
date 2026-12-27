@@ -120,6 +120,8 @@ final class ExamResultAssembler {
             return List.of();
         }
         return question.videos().stream()
+                // Bài học chỉ có từ vựng/bài tập lưu video_url rỗng nên không có gì để xem lại.
+                .filter(video -> !"".equals(video.url()))
                 .map(video -> ExamResultResponse.RelatedVideoDto.builder()
                         .videoId(video.id())
                         .videoTitle(video.title())

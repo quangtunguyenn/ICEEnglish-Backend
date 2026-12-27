@@ -43,6 +43,33 @@ class ConsultationServiceTest {
     }
 
     @Test
+    void repeatedSubmissionUpdatesTheRecentRequestInsteadOfCreatingAnother() {
+        ConsultationRequest existing = new ConsultationRequest();
+        existing.setId(UUID.randomUUID());
+        when(repository.findFirstByPhoneNumberRequestAndStudentFullnameIgnoreCaseAndStatusAndDateRequestGreaterThanEqualOrderByDateRequestDesc(
+                "0901234567", "Nguyen Van A", ConsultationStatus.NOT_DONE, LocalDateTime.of(2026, 1, 2, 0, 20)))
+                .thenReturn(Optional.of(existing));
+        when(repository.save(any())).thenAnswer(call -> call.getArgument(0));
+        var result = service.create(new CreateRequest("Nguyen Van A", BigDecimal.valueOf(2009),
+                BigDecimal.valueOf(9), "0901234567"));
+        assertEquals(existing.getId(), result.id());
+        assertEquals(BigDecimal.valueOf(9), result.targetGrade());
+    }
+
+    @Test
+    void telegramNoticeIsOffByDefaultAndNeverContainsContactDetails() {
+        assertFalse(new LeadNotifier("", "", "https://iceenglish.vn/quan-tri").isEnabled());
+        assertFalse(new LeadNotifier("token", " ", "https://iceenglish.vn/quan-tri").isEnabled());
+        LeadNotifier notifier = new LeadNotifier("token", "123", "https://iceenglish.vn/quan-tri");
+        assertTrue(notifier.isEnabled());
+        String message = notifier.message(new ConsultationDtos.Response(UUID.randomUUID(), "Nguyen Van A", 2009,
+                new BigDecimal("8.50"), "0901234567", LocalDateTime.now(clock), ConsultationStatus.NOT_DONE));
+        assertTrue(message.contains("mục tiêu 8,5 điểm"));
+        assertFalse(message.contains("Nguyen"));
+        assertFalse(message.contains("0901234567"));
+    }
+
+    @Test
     void rejectsInvalidInputsBeforeSaving() {
         List<CreateRequest> invalid = List.of(
                 new CreateRequest(" ", BigDecimal.valueOf(2008), BigDecimal.TEN, "090"),

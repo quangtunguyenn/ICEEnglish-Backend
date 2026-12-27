@@ -5,6 +5,7 @@ import com.ice.iceenglish.modules.submissions.dto.HomeworkReviewResponse;
 import com.ice.iceenglish.modules.submissions.dto.AnswerUrlResponse;
 import com.ice.iceenglish.modules.submissions.dto.PracticeHistoryResponse;
 import com.ice.iceenglish.modules.submissions.dto.StartExamResponse;
+import com.ice.iceenglish.modules.submissions.dto.StudentProgressResponse;
 import com.ice.iceenglish.modules.submissions.dto.SubmitExamRequest;
 import com.ice.iceenglish.modules.submissions.dto.SubmissionScoreResponse;
 import com.ice.iceenglish.modules.submissions.dto.SubmissionScorePageResponse;
@@ -26,6 +27,12 @@ import java.util.UUID;
 public class SubmissionController {
 
         private final SubmissionService submissionService;
+
+        /** Tổng quan tiến bộ của học sinh đang đăng nhập, dùng cho góc học tập. */
+        @GetMapping("/progress")
+        public ResponseEntity<StudentProgressResponse> getProgress(Authentication authentication) {
+                return ResponseEntity.ok(submissionService.getProgress(authentication.getName()));
+        }
 
         @GetMapping("/practice/{examId}/latest-score")
         public ResponseEntity<SubmissionScoreResponse> getLatestPracticeScore(

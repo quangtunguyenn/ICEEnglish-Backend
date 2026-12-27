@@ -38,7 +38,8 @@ import java.util.stream.Collectors;
 
 @Service
 public class GuestService {
-    public record GuestVideo(UUID videoId, String title, String position, boolean accessible) {
+    public record GuestVideo(UUID videoId, String title, String position, boolean accessible,
+            String type, boolean hasVideo, boolean hasHomework, long vocabularyCount) {
     }
 
     public record GuestExam(UUID id, String title, ExamType mode, Integer durationMinutes,
@@ -95,7 +96,8 @@ public class GuestService {
 
     public List<GuestVideo> listVideos() {
         return videos.getAllGuestTitles().stream()
-                .map(v -> new GuestVideo(v.videoId(), v.title(), v.position(), v.accessible()))
+                .map(v -> new GuestVideo(v.videoId(), v.title(), v.position(), v.accessible(),
+                        v.type(), v.hasVideo(), v.hasHomework(), v.vocabularyCount()))
                 .toList();
     }
 

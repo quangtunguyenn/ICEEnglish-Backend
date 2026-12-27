@@ -115,6 +115,45 @@ class SubmissionServiceTest {
         lenient().when(partTimeLogRepository.findBySubmissionIdWithPart(submissionId)).thenReturn(List.of());
     }
 
+    @Test
+    void progressCombinesRecentScoresUnfinishedWorkAndAccuracyByPart() {
+        List<String> modes = List.of("GENERAL_EXAM", "MOCK");
+        submission.setMode("GENERAL_EXAM");
+        submission.setSubmittedAt(LocalDateTime.of(2026, 11, 6, 20, 0));
+        when(submissionRepository.findRecentSubmitted(userId, modes, PageRequest.of(0, 20)))
+                .thenReturn(List.of(submission));
+        SubmissionRepository.ModeExamCount practiced = mock(SubmissionRepository.ModeExamCount.class);
+        when(practiced.getMode()).thenReturn("GENERAL_EXAM");
+        when(practiced.getExams()).thenReturn(7L);
+        when(submissionRepository.countSubmittedExamsByMode(userId, modes)).thenReturn(List.of(practiced));
+        // 07/11/2026 là thứ Bảy nên tuần bắt đầu từ thứ Hai 02/11.
+        when(submissionRepository.countByUserIdAndModeInAndSubmittedAtGreaterThanEqual(
+                userId, modes, LocalDateTime.of(2026, 11, 2, 0, 0))).thenReturn(2L);
+        SubDetailRepository.PartAccuracyData accuracy = mock(SubDetailRepository.PartAccuracyData.class);
+        when(accuracy.getPartType()).thenReturn(PartType.ARRANGEMENT);
+        when(accuracy.getAnswered()).thenReturn(5L);
+        when(accuracy.getCorrect()).thenReturn(2L);
+        when(subDetailRepository.findPartAccuracyBySubmissionIds(List.of(submissionId))).thenReturn(List.of(accuracy));
+        Submission draft = Submission.builder().exam(exam).mode("GENERAL_EXAM")
+                .startedAt(LocalDateTime.of(2026, 11, 1, 8, 0)).build();
+        Submission expiredMock = Submission.builder().exam(exam).mode("MOCK").timeLimitMinutes(50)
+                .startedAt(LocalDateTime.of(2026, 11, 7, 15, 0)).build();
+        when(submissionRepository.findUnsubmitted(userId, modes, ExamStatus.PUBLISHED, PageRequest.of(0, 10)))
+                .thenReturn(List.of(draft, expiredMock));
+
+        var progress = service.getProgress("student");
+
+        assertEquals(7, progress.practicedExamCount());
+        assertEquals(0, progress.mockExamCount());
+        assertEquals(2, progress.submissionsThisWeek());
+        assertEquals(0.5, progress.recent().get(0).score());
+        assertEquals("Practice", progress.recent().get(0).examTitle());
+        assertEquals(1, progress.inProgress().size());
+        assertEquals("GENERAL_EXAM", progress.inProgress().get(0).mode());
+        assertEquals("ARRANGEMENT", progress.partAccuracy().get(0).partType());
+        assertEquals(2, progress.partAccuracy().get(0).correct());
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void practiceReviewIncludesEveryLinkedVideoRegardlessOfAnswerVisibility(boolean revealed) throws Exception {

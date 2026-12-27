@@ -38,6 +38,9 @@ public interface ExamRepository extends JpaRepository<Exam, UUID> {
             "WHERE e.video.id = :videoId ORDER BY e.createdAt DESC")
     List<Exam> findByVideoIdWithParts(@Param("videoId") UUID videoId);
 
+    @Query("SELECT DISTINCT e.video.id FROM Exam e WHERE e.video IS NOT NULL AND e.examType = :examType")
+    List<UUID> findVideoIdsByExamType(@Param("examType") ExamType examType);
+
     @Modifying
     @Query("update Exam e set e.video = null where e.video.id = :videoId")
     int clearVideoReference(@Param("videoId") UUID videoId);

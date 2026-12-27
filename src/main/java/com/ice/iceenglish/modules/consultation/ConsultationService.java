@@ -11,6 +11,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -19,6 +20,8 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class ConsultationService {
+    private static final Duration DUPLICATE_WINDOW = Duration.ofMinutes(10);
+
     private final ConsultationRequestRepository repository;
     private final Clock serverClock;
 
@@ -42,12 +45,19 @@ public class ConsultationService {
             throw badRequest("phoneNumberRequest is required and must be at most 30 characters");
         }
 
-        ConsultationRequest request = new ConsultationRequest();
-        request.setStudentFullname(input.studentFullname().trim());
+        LocalDateTime now = LocalDateTime.now(serverClock);
+        String fullname = input.studentFullname().trim();
+        String phone = input.phoneNumberRequest().trim();
+        // Bấm gửi nhiều lần hoặc mạng chập chờn chỉ cập nhật đăng ký vừa tạo, không sinh thêm dòng trùng.
+        ConsultationRequest request = repository
+                .findFirstByPhoneNumberRequestAndStudentFullnameIgnoreCaseAndStatusAndDateRequestGreaterThanEqualOrderByDateRequestDesc(
+                        phone, fullname, ConsultationStatus.NOT_DONE, now.minus(DUPLICATE_WINDOW))
+                .orElseGet(ConsultationRequest::new);
+        request.setStudentFullname(fullname);
         request.setBod(input.bod().intValueExact());
         request.setTargetGrade(input.targetGrade());
-        request.setPhoneNumberRequest(input.phoneNumberRequest().trim());
-        request.setDateRequest(LocalDateTime.now(serverClock));
+        request.setPhoneNumberRequest(phone);
+        request.setDateRequest(now);
         request.setStatus(ConsultationStatus.NOT_DONE);
         return Response.from(repository.save(request));
     }

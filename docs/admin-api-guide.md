@@ -200,7 +200,7 @@ Các trường chính trong JSON:
 }
 ```
 
-`video.type` nhận `lecture`, `practice` hoặc `exam_tips`; nếu bỏ qua thì mặc định `lecture` để bundle cũ tiếp tục hoạt động. `lecture` yêu cầu homework có ít nhất một câu hỏi và ít nhất một mục từ vựng. `practice`/`exam_tips` có thể không gửi homework và từ vựng; khi homework không có, response `homeworkId` là `null`, khi từ vựng không có, `vocabularyCount` là `0`.
+`video.type` nhận `lecture`, `practice` hoặc `exam_tips`; nếu bỏ qua thì mặc định `lecture` để bundle cũ tiếp tục hoạt động. `lecture` yêu cầu homework có ít nhất một câu hỏi và ít nhất một mục từ vựng. `practice`/`exam_tips` có thể không gửi homework và từ vựng. `video.videoUrl` là tùy chọn: khi bỏ trống, bài học chỉ cần có homework hoặc ít nhất một từ vựng, kể cả với `lecture`.  khi homework không có, response `homeworkId` là `null`, khi từ vựng không có, `vocabularyCount` là `0`.
 `video.position` là tùy chọn trong bundle (mặc định `null`), nhận dạng số như `1`, `1.1`, `2.10` và phải duy nhất nếu có giá trị.
 
 Với câu hỏi, có thể gửi `options: {"A":"...", "B":"...", "C":"...", "D":"..."}` thay cho `optA`–`optD`. `correctOption` cũng chấp nhận `correct_option`, `correctOpt` hoặc `correct_opt`. Tên bài homework có thể đặt ở `homework.title` hoặc `homework.exam.title`. Xem file mẫu đầy đủ: [learning-bundle-sample.json](../samples/learning-bundle-sample.json).

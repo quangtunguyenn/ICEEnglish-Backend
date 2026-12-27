@@ -45,7 +45,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 
@@ -136,7 +138,8 @@ public class VideoService {
                 .position(position.value())
                 .positionChapter(position.chapter())
                 .positionLesson(position.lesson())
-                .videoUrl(videoInfo.getVideoUrl().trim())
+                // Cột video_url không cho phép null; bài học không có video lưu chuỗi rỗng.
+                .videoUrl(isBlank(videoInfo.getVideoUrl()) ? "" : videoInfo.getVideoUrl().trim())
                 .documentUrl(blankToNull(videoInfo.getDocumentUrl()))
                 .build());
         flushPositionOrConflict(position.value());
@@ -221,16 +224,20 @@ public class VideoService {
             throw validation("video: bắt buộc.");
         }
         CreateVideoLearningBundleRequest.VideoInfo video = request.getVideo();
-        if (isBlank(video.getTitle()) || isBlank(video.getVideoUrl())) {
-            throw validation("video.title và video.videoUrl: bắt buộc.");
+        if (isBlank(video.getTitle())) {
+            throw validation("video.title: bắt buộc.");
         }
+        boolean hasVideo = !isBlank(video.getVideoUrl());
         parsePosition(video.getPosition());
         VideoType videoType = parseVideoType(video.getType());
         List<CreateVideoLearningBundleRequest.VocabularyInfo> vocabularies =
                 request.getVocabularies() == null ? List.of() : request.getVocabularies();
-        if (videoType == VideoType.LECTURE
+        if (hasVideo && videoType == VideoType.LECTURE
                 && (request.getHomework() == null || vocabularies.isEmpty())) {
             throw validation("video.type=lecture yêu cầu homework và ít nhất 1 từ vựng.");
+        }
+        if (!hasVideo && request.getHomework() == null && vocabularies.isEmpty()) {
+            throw validation("Bài học phải có ít nhất một trong ba: video.videoUrl, homework hoặc vocabularies.");
         }
         for (int i = 0; i < vocabularies.size(); i++) {
             CreateVideoLearningBundleRequest.VocabularyInfo item = vocabularies.get(i);
@@ -341,9 +348,9 @@ public class VideoService {
     public List<VideoGuestTitleResponse> getAllGuestTitles() {
         return cacheRegistry.getOrLoad(guestVideoTitlesCache, "ALL", () ->
                 videoRepository.findAllInDisplayOrder().stream()
-                        .map(video -> new VideoGuestTitleResponse(
-                                video.getId(), video.getTitle(), video.getPosition(),
-                                video.isGuestAccessible()))
+                        .map(lessonSummary((video, hasHomework, vocabularyCount) -> new VideoGuestTitleResponse(
+                                video.getId(), video.getTitle(), video.getPosition(), video.isGuestAccessible(),
+                                typeName(video), !isBlank(video.getVideoUrl()), hasHomework, vocabularyCount)))
                         .toList());
     }
 
@@ -556,12 +563,34 @@ public class VideoService {
     public List<VideoTitleResponse> getAllTitles() {
         return cacheRegistry.getOrLoad(videoTitlesCache, "ALL", () ->
                 videoRepository.findAllInDisplayOrder().stream()
-                        .map(video -> VideoTitleResponse.builder()
+                        .map(lessonSummary((video, hasHomework, vocabularyCount) -> VideoTitleResponse.builder()
                                 .videoId(video.getId())
                                 .title(video.getTitle())
                                 .position(video.getPosition())
-                                .build())
+                                .type(typeName(video))
+                                .hasVideo(!isBlank(video.getVideoUrl()))
+                                .hasHomework(hasHomework)
+                                .vocabularyCount(vocabularyCount)
+                                .build()))
                         .toList());
+    }
+
+    private interface LessonMapper<R> {
+        R map(Video video, boolean hasHomework, long vocabularyCount);
+    }
+
+    /** Đếm từ vựng và bài tập của mọi bài học bằng hai truy vấn, không truy vấn lặp theo từng bài. */
+    private <R> Function<Video, R> lessonSummary(LessonMapper<R> mapper) {
+        Map<UUID, Long> vocabularyCounts = vocabularyRepository.countByVideo().stream()
+                .collect(Collectors.toMap(VocabularyRepository.VideoVocabularyCount::getVideoId,
+                        VocabularyRepository.VideoVocabularyCount::getTotal));
+        Set<UUID> withHomework = Set.copyOf(examRepository.findVideoIdsByExamType(ExamType.HOMEWORK));
+        return video -> mapper.map(video, withHomework.contains(video.getId()),
+                vocabularyCounts.getOrDefault(video.getId(), 0L));
+    }
+
+    private static String typeName(Video video) {
+        return video.getVideoType() == null ? null : video.getVideoType().name().toLowerCase(Locale.ROOT);
     }
 
     private static VideoResponseDto toDto(Video video) {
