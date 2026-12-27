@@ -1,0 +1,11 @@
+<!-- Dùng khi dựng image: máy dựng của Render dùng chung địa chỉ mạng nên hay bị Maven Central từ chối (429).
+     Đây là bản sao Maven Central do Google giữ. id là "central" để hai nguồn dùng chung một kho tải về. -->
+<settings>
+  <mirrors>
+    <mirror>
+      <id>central</id>
+      <mirrorOf>central</mirrorOf>
+      <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+    </mirror>
+  </mirrors>
+</settings>

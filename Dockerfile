@@ -1,10 +1,11 @@
 FROM maven:3.9-eclipse-temurin-17 AS build
 
 WORKDIR /workspace
-COPY pom.xml .
-RUN mvn -B -q dependency:go-offline
+COPY pom.xml deploy/maven-settings.xml ./
+# Tải thư viện từ bản sao trước, hỏng thì chuyển sang Maven Central.
+RUN mvn -B -q -s maven-settings.xml dependency:go-offline || (sleep 20 && mvn -B -q dependency:go-offline)
 COPY src ./src
-RUN mvn -B -DskipTests package \
+RUN (mvn -B -s maven-settings.xml -DskipTests package || mvn -B -DskipTests package) \
     && java -Djarmode=tools -jar target/iceenglish-0.0.1-SNAPSHOT.jar extract --destination /workspace/app \
     && mv /workspace/app/iceenglish-0.0.1-SNAPSHOT.jar /workspace/app/app.jar
 
