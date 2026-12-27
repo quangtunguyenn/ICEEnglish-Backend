@@ -1,0 +1,49 @@
+# Dựng đúng image mà Render dùng, chạy với database có cấu trúc như bản thật rồi gọi thử.
+# Hỏng thì lỗi hiện ngay ở phần Annotations của lần chạy, không cần mở nhật ký Render.
+name: Check backend image
+
+on:
+  push:
+    branches: [redesign, main]
+    paths: [src/**, pom.xml, Dockerfile, deploy/schema.sql, .github/workflows/check-image.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: check
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: |
+          set -o pipefail
+          docker build --progress=plain -t backend . 2>&1 | tee build.log || {
+            echo "::error title=Build::$(tail -c 3500 build.log | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"; exit 1; }
+      - name: Start on a database like the live one
+        env:
+          PGPASSWORD: check
+        run: |
+          docker run --rm --network host -e PGPASSWORD -v "$PWD/deploy:/deploy:ro" postgres:18 \
+            psql -h 127.0.0.1 -U postgres -q -1 -v ON_ERROR_STOP=1 -o /dev/null -f /deploy/schema.sql
+          docker run -d --name backend --network host --memory 512m \
+            -e SPRING_PROFILES_ACTIVE=prod,cloudrun -e PORT=8080 \
+            -e JAVA_OPTS="-XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xmx200m -Xss512k -XX:ReservedCodeCacheSize=48m -XX:MaxMetaspaceSize=160m" \
+            -e APP_CORS_ALLOWED_ORIGINS=http://localhost -e DB_URL=jdbc:postgresql://127.0.0.1:5432/postgres \
+            -e DB_USERNAME=postgres -e DB_PASSWORD=check -e JWT_SECRET="$(openssl rand -hex 32)" backend
+          for i in $(seq 1 60); do
+            curl -sf http://127.0.0.1:8080/api/v1/ping && curl -sf http://127.0.0.1:8080/api/v1/campaign && exit 0
+            sleep 2
+          done
+          docker logs backend 2>&1 | grep -vE '^\s+at ' > run.log
+          echo "::error title=Start::$(tail -c 3500 run.log | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
+          exit 1
