@@ -1,8 +1,8 @@
-# Triển khai miễn phí: Cloudflare Pages + Render (tạm thời) + Neon
+# Triển khai miễn phí: Cloudflare + Render (tạm thời) + Neon
 
 | Phần | Dịch vụ | File liên quan |
 |---|---|---|
-| Frontend | Cloudflare Pages | `frontend/ICEEnglishFrontend/.env.example` |
+| Frontend | Cloudflare Workers (trang tĩnh) | `frontend/ICEEnglishFrontend/wrangler.jsonc`, `.env.example` |
 | Backend, đang dùng | Render free, Singapore | `Dockerfile`, `render.yaml`, `deploy/keepalive-worker.js` |
 | Backend, khi cần mạnh hơn | Google Cloud Run, Singapore | `Dockerfile`, `deploy/cloudrun.sh` |
 | Database | Neon, AWS Singapore | `deploy/schema.sql`, `deploy/create-admin.sql` |
@@ -52,13 +52,17 @@ Chuyển sang Cloud Run khi thường xuyên có trên 20 em cùng lúc: làm m�
    Script hỏi mật khẩu database ở lần đầu, lưu vào Secret Manager, triển khai, tạo ping 5 phút/lần và in ra URL.
    Các lần cập nhật sau chạy lại đúng lệnh này.
 
-## 3. Frontend (Cloudflare Pages)
+## 3. Frontend (Cloudflare Workers, trang tĩnh)
 
-1. Kết nối repo `ICEEnglish-Frontend`. Build command `npm run build`, thư mục output `dist`, Node 22.
-2. Thêm biến `VITE_API_BASE_URL` (URL của backend) và `VITE_POSTHOG_KEY`.
-3. Kiểm tra trên địa chỉ `*.pages.dev`. Muốn đăng nhập được ở địa chỉ này, thêm nó vào `APP_CORS_ALLOWED_ORIGINS` trên Render
-   (hoặc biến `CORS` khi chạy script Cloud Run).
-4. Khi đã ổn, gắn `iceenglish.vn` và `www.iceenglish.vn` trong Custom domains. Bản ghi `api` cũ trỏ về VPS có thể xóa.
+1. Cloudflare > Compute > Workers & Pages > Create application > From Git repository, chọn `ICEEnglish-Frontend`.
+2. Tên project phải là `iceenglish` (khớp `wrangler.jsonc`), nhánh `redesign`, build command `npm run build`,
+   deploy command `npx wrangler deploy`.
+3. Biến lúc build: `VITE_API_BASE_URL` (URL của backend), `NODE_VERSION` = `22`, và `VITE_POSTHOG_KEY` nếu dùng thống kê.
+   Đổi biến xong phải build lại.
+4. Kiểm tra ở `https://iceenglish.quangtunguyenn.workers.dev`. Backend chỉ nhận các địa chỉ có trong
+   `APP_CORS_ALLOWED_ORIGINS` (`render.yaml`).
+5. Khi đã ổn, gắn `iceenglish.vn` và `www.iceenglish.vn` trong Settings > Domains & Routes, sau khi xóa bản ghi DNS cũ
+   trỏ về VPS.
 
 ## 4. Backup
 

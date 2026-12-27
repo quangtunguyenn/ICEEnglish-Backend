@@ -20,7 +20,7 @@ services:
       - key: DB_POOL_MAX_SIZE
         value: "5"
       - key: APP_CORS_ALLOWED_ORIGINS
-        value: https://iceenglish.vn,https://www.iceenglish.vn
+        value: https://iceenglish.vn,https://www.iceenglish.vn,https://iceenglish.quangtunguyenn.workers.dev
       - key: JWT_SECRET
         generateValue: true
       # Render hỏi các giá trị này lúc tạo; không ghi vào file.
