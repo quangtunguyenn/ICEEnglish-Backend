@@ -1,0 +1,80 @@
+name: Backup database
+
+# Cần 2 secret của repo: BACKUP_DATABASE_URL (postgresql://... của Neon) và BACKUP_PASSPHRASE.
+# Lịch chỉ chạy khi file này nằm trên nhánh mặc định.
+on:
+  schedule:
+    - cron: "17 19 * * *" # 02:17 giờ Việt Nam
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: backup-database
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SOURCE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+      PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      RESTORE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      IMAGE: postgres:18-alpine
+    services:
+      restore:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check secrets
+        run: |
+          test -n "$SOURCE_URL" || { echo "::error::Thiếu secret BACKUP_DATABASE_URL"; exit 1; }
+          test "${#PASSPHRASE}" -ge 16 || { echo "::error::BACKUP_PASSPHRASE phải dài ít nhất 16 ký tự"; exit 1; }
+
+      - name: Clean up old guest attempts
+        run: docker run --rm -i "$IMAGE" psql "$SOURCE_URL" -v ON_ERROR_STOP=1 -1 < deploy/maintenance.sql
+
+      # Dump tính vào 5 GB băng thông/tháng của Neon: DB trên 100 MB thì chỉ backup Chủ nhật.
+      - name: Decide
+        id: plan
+        run: |
+          mb=$(docker run --rm "$IMAGE" psql "$SOURCE_URL" -Atc "select pg_database_size(current_database())/1048576")
+          echo "Database: ${mb} MB" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$mb" -ge 700 ]; then echo "::warning::Database ${mb} MB, gần giới hạn 1 GB của Neon. Hãy lên kế hoạch nâng cấp."; fi
+          if [ "$mb" -lt 100 ] || [ "$(TZ=Asia/Ho_Chi_Minh date +%u)" = 7 ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Dump
+        if: steps.plan.outputs.run == 'true'
+        run: docker run --rm "$IMAGE" pg_dump "$SOURCE_URL" -Fc --no-owner --no-acl > db.dump
+
+      # Backup chưa từng khôi phục thử thì chưa phải backup.
+      - name: Restore test
+        if: steps.plan.outputs.run == 'true'
+        run: |
+          docker run --rm -i --network host "$IMAGE" pg_restore -d "$RESTORE_URL" --no-owner --no-acl --exit-on-error < db.dump
+          for table in users exams questions submissions videos; do
+            count=$(docker run --rm --network host "$IMAGE" psql "$RESTORE_URL" -Atc "select count(*) from $table")
+            echo "$table: $count" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Encrypt
+        if: steps.plan.outputs.run == 'true'
+        run: |
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 \
+            -o db.dump.gpg db.dump <<< "$PASSPHRASE"
+          rm db.dump
+
+      - uses: actions/upload-artifact@v4
+        if: steps.plan.outputs.run == 'true'
+        with:
+          name: iceenglish-db-${{ github.run_id }}
+          path: db.dump.gpg
+          retention-days: 30
+          if-no-files-found: error

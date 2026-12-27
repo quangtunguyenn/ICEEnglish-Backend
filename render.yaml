@@ -1,0 +1,32 @@
+# Triển khai backend tạm thời trên Render free: 0,1 CPU và 512 MB RAM. Hướng dẫn: docs/free-deployment.md
+services:
+  - type: web
+    name: iceenglish-api
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: redesign
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/ping
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod,cloudrun
+      # Vừa 512 MB (đo được khoảng 300 MB). Chỉ dùng trình biên dịch C1 vì 0,1 CPU không đủ cho C2:
+      # khởi động tốn khoảng một nửa CPU so với mặc định.
+      - key: JAVA_OPTS
+        value: -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xmx200m -Xss512k -XX:ReservedCodeCacheSize=48m -XX:MaxMetaspaceSize=160m
+      - key: SERVER_TOMCAT_THREADS_MAX
+        value: "40"
+      - key: DB_POOL_MAX_SIZE
+        value: "5"
+      - key: APP_CORS_ALLOWED_ORIGINS
+        value: https://iceenglish.vn,https://www.iceenglish.vn
+      - key: JWT_SECRET
+        generateValue: true
+      # Render hỏi các giá trị này lúc tạo; không ghi vào file.
+      - key: DB_URL
+        sync: false
+      - key: DB_USERNAME
+        sync: false
+      - key: DB_PASSWORD
+        sync: false

@@ -1,0 +1,90 @@
+# Triển khai miễn phí: Cloudflare Pages + Render (tạm thời) + Neon
+
+| Phần | Dịch vụ | File liên quan |
+|---|---|---|
+| Frontend | Cloudflare Pages | `frontend/ICEEnglishFrontend/.env.example` |
+| Backend, đang dùng | Render free, Singapore | `Dockerfile`, `render.yaml`, `deploy/keepalive-worker.js` |
+| Backend, khi cần mạnh hơn | Google Cloud Run, Singapore | `Dockerfile`, `deploy/cloudrun.sh` |
+| Database | Neon, AWS Singapore | `deploy/schema.sql`, `deploy/create-admin.sql` |
+| Backup | GitHub Actions | `.github/workflows/backup-database.yml` |
+
+Không gửi mật khẩu hoặc khóa bí mật qua chat, không commit chúng vào repo.
+
+**Repo backend phải để private trước khi bật backup:** ở repo công khai, người ngoài có thể tải file backup (dù đã mã hóa).
+
+## 1. Database (Neon)
+
+1. Tạo project: khu vực **AWS Singapore**, PostgreSQL 18. Đặt compute tối thiểu 0.25 CU, tối đa 1 CU.
+2. Lấy chuỗi kết nối **trực tiếp** (tắt "Connection pooling", host không có `-pooler`).
+3. Nạp dữ liệu, chọn **một** trong hai:
+   - **Có bản sao lưu cũ:** khôi phục bằng `pg_restore --no-owner --no-acl -d "<chuỗi kết nối>" file.dump`,
+     rồi chạy các migration còn thiếu trong `src/main/resources/db/migration`, gồm `V20__Create_guest_attempts.sql`.
+   - **Không có bản sao lưu:** `psql "<chuỗi kết nối>" -1 -f deploy/schema.sql`, sau đó
+     `psql "<chuỗi kết nối>" -f deploy/create-admin.sql` để tạo admin đầu tiên.
+
+## 2. Backend (Render, tạm thời)
+
+1. Đăng ký [render.com](https://render.com) bằng GitHub, cho phép truy cập repo `ICEEnglish-Backend`.
+2. **New > Blueprint**, chọn repo và nhánh `redesign`. Render đọc `render.yaml` rồi hỏi ba giá trị:
+   - `DB_URL`: `jdbc:postgresql://HOST/TEN_DB?sslmode=require` (không kèm tên đăng nhập, mật khẩu)
+   - `DB_USERNAME`, `DB_PASSWORD`: lấy từ Neon
+3. Khi báo **Live**, mở `https://....onrender.com/api/v1/ping`, phải thấy `ok`.
+4. Giữ backend không ngủ: Cloudflare > Workers > tạo Worker, dán `deploy/keepalive-worker.js`, thêm biến
+   `BACKEND_URL` và cron `*/10 * * * *`. Chỉ chạy **một** service free trên Render: hạn mức 750 giờ/tháng vừa đủ cho một.
+
+Render free có 0,1 CPU nên mỗi lượt đăng nhập mất khoảng 1 giây và 30 em đăng nhập cùng lúc thì em cuối chờ khoảng 30 giây.
+Render có thể khởi động lại bất cứ lúc nào; bài đang làm không mất nhưng web gián đoạn trong lúc đó.
+Chuyển sang Cloud Run khi thường xuyên có trên 20 em cùng lúc: làm mục 2b, đổi `VITE_API_BASE_URL`, build lại frontend.
+
+## 2b. Backend (Cloud Run, về sau)
+
+1. Tạo project Google Cloud, bật thanh toán, đặt **Budget alert 1 USD** (Billing > Budgets & alerts).
+   Cảnh báo chỉ gửi email, không tự chặn tiền.
+2. Cài `gcloud`, chạy `gcloud auth login`, rồi từ thư mục gốc repo (Git Bash hoặc Linux):
+
+   ```sh
+   PROJECT_ID=ten-project \
+   DB_URL='jdbc:postgresql://HOST/TEN_DB?sslmode=require' \
+   DB_USERNAME=ten_user \
+   bash deploy/cloudrun.sh
+   ```
+
+   Script hỏi mật khẩu database ở lần đầu, lưu vào Secret Manager, triển khai, tạo ping 5 phút/lần và in ra URL.
+   Các lần cập nhật sau chạy lại đúng lệnh này.
+
+## 3. Frontend (Cloudflare Pages)
+
+1. Kết nối repo `ICEEnglish-Frontend`. Build command `npm run build`, thư mục output `dist`, Node 22.
+2. Thêm biến `VITE_API_BASE_URL` (URL của backend) và `VITE_POSTHOG_KEY`.
+3. Kiểm tra trên địa chỉ `*.pages.dev`. Muốn đăng nhập được ở địa chỉ này, thêm nó vào `APP_CORS_ALLOWED_ORIGINS` trên Render
+   (hoặc biến `CORS` khi chạy script Cloud Run).
+4. Khi đã ổn, gắn `iceenglish.vn` và `www.iceenglish.vn` trong Custom domains. Bản ghi `api` cũ trỏ về VPS có thể xóa.
+
+## 4. Backup
+
+Thêm hai secret cho repo backend (Settings > Secrets and variables > Actions):
+
+- `BACKUP_DATABASE_URL`: chuỗi `postgresql://...` của Neon.
+- `BACKUP_PASSPHRASE`: ít nhất 16 ký tự. **Lưu thêm ở nơi khác: mất chuỗi này là không mở được backup.**
+
+Workflow chạy 02:17 hằng ngày (database trên 100 MB thì chỉ Chủ nhật), khôi phục thử vào database tạm rồi mới mã hóa và
+lưu 30 ngày. Lịch chỉ hoạt động khi file nằm trên nhánh mặc định. Chạy tay một lần để xác nhận trước khi tin dùng.
+
+Khôi phục: tải artifact, rồi
+
+```sh
+gpg -o db.dump -d db.dump.gpg
+pg_restore --no-owner --no-acl -d "<database mới, trống>" db.dump
+```
+
+## 5. Kiểm tra trước khi mở cho học sinh
+
+- [ ] Đăng nhập admin và học sinh; tạo đề; khách làm và nộp bài.
+- [ ] Deploy lại backend khi khách đang làm dở, sau đó nộp bài vẫn được.
+- [ ] Workflow backup chạy tay thành công.
+- [ ] PostHog nhận `$pageview`, `guest_exam_started`, `guest_exam_submitted`, `consultation_submitted`.
+
+## Khi nào nâng cấp
+
+Database trên 700 MB; Neon dùng quá 80% giờ hoặc băng thông tháng; thường xuyên trên 100 học sinh cùng lúc; hoặc bắt đầu
+thu phí. Gói miễn phí không cam kết hoạt động liên tục, không nên dùng cho kỳ thi quan trọng.

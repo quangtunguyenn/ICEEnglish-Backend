@@ -1,0 +1,11 @@
+.git
+.github
+.env
+.env.*
+.vscode
+target
+frontend
+loadtest
+monitoring
+docs
+*.md

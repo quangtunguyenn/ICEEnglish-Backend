@@ -21,18 +21,19 @@ import com.ice.iceenglish.modules.videos.service.VideoService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 @Service
@@ -45,7 +46,6 @@ public class GuestService {
     }
 
     private static final Duration SESSION_TTL = Duration.ofHours(24);
-    private static final int MAX_SESSIONS = 1000;
     private final ExamRepository examRepository;
     private final ExamSnapshotService snapshots;
     private final ExamService exams;
@@ -53,12 +53,17 @@ public class GuestService {
     private final SubmissionService submissions;
     private final Clock clock;
     private final long graceSeconds;
-    private final Map<UUID, Attempt> attempts = new ConcurrentHashMap<>();
+    private final long maxAttemptsPerDay;
+    private final GuestAttemptRepository attempts;
 
     public GuestService(@Value("${app.exam.submit-grace-seconds:30}") long graceSeconds,
-            ExamRepository examRepository, ExamSnapshotService snapshots, ExamService exams, VideoService videos,
+            @Value("${app.guest.max-attempts-per-day:20000}") long maxAttemptsPerDay,
+            GuestAttemptRepository attempts, ExamRepository examRepository, ExamSnapshotService snapshots,
+            ExamService exams, VideoService videos,
             SubmissionService submissions, Clock clock) {
         this.graceSeconds = graceSeconds;
+        this.maxAttemptsPerDay = maxAttemptsPerDay;
+        this.attempts = attempts;
         this.examRepository = examRepository;
         this.snapshots = snapshots;
         this.exams = exams;
@@ -109,50 +114,55 @@ public class GuestService {
         return videos.getVocabularies(id);
     }
 
+    @Transactional
     public StartExamResponse startExam(UUID id, UUID token) {
         return start(requireSampleExam(id), token);
     }
 
+    @Transactional
     public StartExamResponse startHomework(UUID id, UUID token) {
         return start(requireHomework(id), token);
     }
 
     private StartExamResponse start(ExamSnapshot exam, UUID token) {
+        LocalDateTime now = now();
         if (token != null) {
-            Attempt attempt = requireAttempt(token, exam.examId());
-            synchronized (attempt) {
-                if (attempt.result != null) {
-                    throw error(HttpStatus.CONFLICT, "Lượt làm đã được nộp.");
-                }
-                ensureActive(attempt, exam, LocalDateTime.now(clock), false);
-                return startResponse(attempt, exam);
-            }
+            GuestAttempt attempt = requireAttempt(token, exam.examId(), false);
+            ensureActive(attempt, exam, now, false);
+            return startResponse(attempt, exam);
         }
         if (exam.examType() == ExamType.MOCK
                 && (exam.durationMinutes() == null || exam.durationMinutes() < 1)) {
             throw error(HttpStatus.CONFLICT, "Đề thi chưa có thời lượng hợp lệ.");
         }
-        Attempt attempt = new Attempt(exam, LocalDateTime.now(clock));
-        synchronized (attempts) {
-            LocalDateTime now = LocalDateTime.now(clock);
-            attempts.values().removeIf(a -> !now.isBefore(a.startedAt.plus(SESSION_TTL)));
-            if (attempts.size() >= MAX_SESSIONS) {
-                throw error(HttpStatus.SERVICE_UNAVAILABLE, "Đã đạt giới hạn phiên khách, vui lòng thử lại sau.");
-            }
-            attempts.put(attempt.token, attempt);
+        // Chặn spam làm đầy DB; ngưỡng tính theo 24 giờ gần nhất.
+        if (attempts.countByStartedAtAfter(now.minus(SESSION_TTL)) >= maxAttemptsPerDay) {
+            throw error(HttpStatus.SERVICE_UNAVAILABLE, "Đã đạt giới hạn phiên khách, vui lòng thử lại sau.");
         }
-        return startResponse(attempt, exam);
+        return startResponse(attempts.save(newAttempt(exam, now)), exam);
+    }
+
+    private static GuestAttempt newAttempt(ExamSnapshot exam, LocalDateTime startedAt) {
+        List<UUID> order = exam.shuffleParts() && exam.examType() != ExamType.HOMEWORK
+                ? PartOrder.shuffled(exam)
+                : exam.parts().stream().map(ExamSnapshot.PartSnap::id).toList();
+        Map<UUID, Integer> recommendedTimes = new HashMap<>();
+        exam.parts().forEach(part -> recommendedTimes.put(part.id(), part.recommendedTimeSeconds()));
+        return GuestAttempt.builder().examId(exam.examId()).mode(exam.examType().name())
+                .startedAt(startedAt).totalQuestions(exam.totalQuestions())
+                .partOrder(new ArrayList<>(order)).partSeconds(new HashMap<>())
+                .recommendedTimes(recommendedTimes).build();
     }
 
     public ExamResponseDto examDetail(UUID id, UUID token) {
         ExamSnapshot exam = requireSampleExam(id);
-        Attempt attempt = requireAttempt(token, id);
+        GuestAttempt attempt = requireAttempt(token, id, false);
         ExamResponseDto dto = withoutAnswerUrl(exams.getExamDetail(id, false));
         Map<UUID, ExamResponseDto.ExamPartDto> parts = dto.getParts().stream()
                 .collect(Collectors.toMap(ExamResponseDto.ExamPartDto::getId, p -> p));
-        Map<UUID, Integer> indexes = PartOrder.indexes(attempt.order);
+        Map<UUID, Integer> indexes = PartOrder.indexes(attempt.getPartOrder());
         int[] number = { 0 };
-        List<ExamResponseDto.ExamPartDto> ordered = attempt.order.stream().map(parts::get)
+        List<ExamResponseDto.ExamPartDto> ordered = attempt.getPartOrder().stream().map(parts::get)
                 .map(part -> part.toBuilder().displayIndex(indexes.get(part.getId()))
                         .questions(part.getQuestions().stream()
                                 .map(q -> q.toBuilder().displayNumber(++number[0]).build()).toList())
@@ -161,140 +171,150 @@ public class GuestService {
         return dto.toBuilder().parts(ordered).build();
     }
 
+    @Transactional
     public void track(UUID id, UUID partId, UUID token) {
         ExamSnapshot exam = requireSampleExam(id);
-        Attempt attempt = requireAttempt(token, id);
-        synchronized (attempt) {
-            LocalDateTime now = LocalDateTime.now(clock);
-            ensureActive(attempt, exam, now, false);
-            if (!exam.partIds().contains(partId)) {
-                throw error(HttpStatus.BAD_REQUEST, "Part không thuộc đề thi.");
-            }
-            if (partId.equals(attempt.activePart))
-                return;
-            accumulate(attempt, now);
-            attempt.activePart = partId;
-            attempt.partStartedAt = now;
+        GuestAttempt attempt = requireAttempt(token, id, true);
+        LocalDateTime now = now();
+        ensureActive(attempt, exam, now, false);
+        if (!exam.partIds().contains(partId)) {
+            throw error(HttpStatus.BAD_REQUEST, "Part không thuộc đề thi.");
         }
+        if (partId.equals(attempt.getActivePartId())) {
+            return;
+        }
+        attempt.setPartSeconds(elapsedSeconds(attempt, now));
+        attempt.setActivePartId(partId);
+        attempt.setActivePartStartedAt(now);
+        attempts.save(attempt);
     }
 
+    @Transactional
     public ExamResultResponse submitExam(UUID id, UUID token, SubmitExamRequest request) {
         return submit(requireSampleExam(id), token, request);
     }
 
     public List<ExamResultResponse.PartTimeLogDto> partLogs(UUID id, UUID token) {
         ExamSnapshot exam = requireSampleExam(id);
-        Attempt attempt = requireAttempt(token, id);
-        synchronized (attempt) {
-            if (attempt.result != null)
-                return attempt.result.getPartTimeLogs();
-            return logs(attempt, exam, LocalDateTime.now(clock), true);
-        }
+        GuestAttempt attempt = requireAttempt(token, id, false);
+        return logs(attempt, exam, attempt.getSubmittedAt() == null ? now() : attempt.getSubmittedAt());
     }
 
     public AnswerUrlResponse answerUrl(UUID id, UUID token) {
         requireSampleExam(id);
-        Attempt attempt = requireAttempt(token, id);
-        synchronized (attempt) {
-            if (attempt.result == null) {
-                throw error(HttpStatus.FORBIDDEN, "Chỉ xem được đáp án sau khi nộp bài.");
-            }
-            String url = exams.getExamDetail(id, false).getAnswersUrl();
-            if (url == null || url.isBlank()) {
-                throw error(HttpStatus.NOT_FOUND, "Đề thi chưa có answer_url.");
-            }
-            return AnswerUrlResponse.builder().answerUrl(url).build();
+        requireSubmitted(requireAttempt(token, id, false));
+        String url = exams.getExamDetail(id, false).getAnswersUrl();
+        if (url == null || url.isBlank()) {
+            throw error(HttpStatus.NOT_FOUND, "Đề thi chưa có answer_url.");
         }
+        return AnswerUrlResponse.builder().answerUrl(url).build();
     }
 
+    @Transactional
     public ExamResultResponse submitHomework(UUID id, UUID token, SubmitExamRequest request) {
         return submit(requireHomework(id), token, request);
     }
 
     public HomeworkAnswersResponse homeworkAnswers(UUID id, UUID token) {
         ExamSnapshot homework = requireHomework(id);
-        Attempt attempt = requireAttempt(token, homework.examId());
-        synchronized (attempt) {
-            if (attempt.result == null) {
-                throw error(HttpStatus.FORBIDDEN, "Chỉ xem được đáp án sau khi nộp bài.");
-            }
-            return videos.getHomeworkAnswers(id);
-        }
+        requireSubmitted(requireAttempt(token, homework.examId(), false));
+        return videos.getHomeworkAnswers(id);
     }
 
     private ExamResultResponse submit(ExamSnapshot exam, UUID token, SubmitExamRequest request) {
         if (request == null)
             throw error(HttpStatus.BAD_REQUEST, "Thiếu nội dung bài nộp.");
-        Attempt attempt = requireAttempt(token, exam.examId());
-        synchronized (attempt) {
-            if (attempt.result != null)
-                return attempt.result;
-            LocalDateTime now = LocalDateTime.now(clock);
-            ensureActive(attempt, exam, now, true);
-            List<ExamResultResponse.PartTimeLogDto> logs = logs(attempt, exam, now, true);
-            try {
-                attempt.result = submissions.gradeGuest(exam, attempt.order, attempt.startedAt,
-                        now, request, logs, videos.getGuestAccessibleVideoIds());
-            } catch (IllegalArgumentException ex) {
-                throw error(HttpStatus.BAD_REQUEST, ex.getMessage());
-            }
-            return attempt.result;
+        GuestAttempt attempt = requireAttempt(token, exam.examId(), true);
+        // Nộp lặp (mất mạng, bấm lại) luôn trả kết quả của lần nộp đầu.
+        if (attempt.getSubmittedAt() != null)
+            return grade(attempt, exam, savedAnswers(attempt), attempt.getSubmittedAt());
+        LocalDateTime now = now();
+        ensureActive(attempt, exam, now, true);
+        ExamResultResponse result;
+        try {
+            result = grade(attempt, exam, request, now);
+        } catch (IllegalArgumentException ex) {
+            throw error(HttpStatus.BAD_REQUEST, ex.getMessage());
         }
+        Map<UUID, String> answers = new HashMap<>();
+        result.getDetails().forEach(detail -> answers.put(detail.getQuestionId(), detail.getSelectedOpt()));
+        attempt.setAnswers(answers);
+        attempt.setTotalCorrect(result.getTotalCorrect());
+        attempt.setSubmittedAt(now);
+        attempts.save(attempt);
+        return result;
     }
 
-    private List<ExamResultResponse.PartTimeLogDto> logs(
-            Attempt attempt, ExamSnapshot exam, LocalDateTime now, boolean includeActive) {
-        Map<UUID, Integer> totals = new HashMap<>(attempt.seconds);
-        if (includeActive && attempt.activePart != null) {
-            int elapsed = Math.toIntExact(Math.max(0, Duration.between(attempt.partStartedAt, now).getSeconds()));
-            totals.merge(attempt.activePart, elapsed, Math::addExact);
-        }
+    private ExamResultResponse grade(GuestAttempt attempt, ExamSnapshot exam, SubmitExamRequest request,
+            LocalDateTime submittedAt) {
+        return submissions.gradeGuest(exam, attempt.getPartOrder(), attempt.getStartedAt(), submittedAt,
+                request, logs(attempt, exam, submittedAt), videos.getGuestAccessibleVideoIds());
+    }
+
+    private static SubmitExamRequest savedAnswers(GuestAttempt attempt) {
+        SubmitExamRequest request = new SubmitExamRequest();
+        request.setAnswers(attempt.getAnswers().entrySet().stream().map(entry -> {
+            SubmitExamRequest.UserAnswerDto answer = new SubmitExamRequest.UserAnswerDto();
+            answer.setQuestionId(entry.getKey());
+            answer.setSelectedOpt(entry.getValue());
+            return answer;
+        }).toList());
+        return request;
+    }
+
+    private static List<ExamResultResponse.PartTimeLogDto> logs(
+            GuestAttempt attempt, ExamSnapshot exam, LocalDateTime until) {
+        Map<UUID, Integer> totals = elapsedSeconds(attempt, until);
         Map<UUID, String> names = exam.parts().stream()
                 .collect(Collectors.toMap(ExamSnapshot.PartSnap::id, ExamSnapshot.PartSnap::name));
-        Map<UUID, Integer> indexes = PartOrder.indexes(attempt.order);
-        return attempt.order.stream()
+        Map<UUID, Integer> indexes = PartOrder.indexes(attempt.getPartOrder());
+        return attempt.getPartOrder().stream()
                 .map(id -> ExamResultResponse.PartTimeLogDto.builder().partId(id)
                         .partName(names.get(id))
                         .displayIndex(indexes.get(id))
                         .timeSpentSeconds(totals.get(id))
-                        .recommendedTimeSeconds(attempt.recommendedTimes.get(id))
+                        .recommendedTimeSeconds(attempt.getRecommendedTimes().get(id))
                         .build())
                 .toList();
     }
 
-    private void accumulate(Attempt attempt, LocalDateTime now) {
-        if (attempt.activePart != null) {
-            int elapsed = Math.toIntExact(Math.max(0, Duration.between(attempt.partStartedAt, now).getSeconds()));
-            attempt.seconds.merge(attempt.activePart, elapsed, Math::addExact);
+    /** Tổng giây mỗi part tới thời điểm {@code until}, gồm cả part đang mở. */
+    private static Map<UUID, Integer> elapsedSeconds(GuestAttempt attempt, LocalDateTime until) {
+        Map<UUID, Integer> totals = new HashMap<>(attempt.getPartSeconds());
+        if (attempt.getActivePartId() != null) {
+            int elapsed = Math.toIntExact(Math.max(0,
+                    Duration.between(attempt.getActivePartStartedAt(), until).getSeconds()));
+            totals.merge(attempt.getActivePartId(), elapsed, Math::addExact);
         }
+        return totals;
     }
 
-    private void ensureActive(Attempt attempt, ExamSnapshot exam, LocalDateTime now, boolean submit) {
-        if (attempt.result != null)
+    private void ensureActive(GuestAttempt attempt, ExamSnapshot exam, LocalDateTime now, boolean submit) {
+        if (attempt.getSubmittedAt() != null)
             throw error(HttpStatus.CONFLICT, "Lượt làm đã được nộp.");
         if (exam.examType() == ExamType.MOCK && !now.isBefore(
-                attempt.startedAt.plusMinutes(exam.durationMinutes()).plusSeconds(submit ? graceSeconds : 0))) {
+                attempt.getStartedAt().plusMinutes(exam.durationMinutes()).plusSeconds(submit ? graceSeconds : 0))) {
             throw error(HttpStatus.CONFLICT, "Lượt thi đã hết thời gian.");
         }
     }
 
-    private StartExamResponse startResponse(Attempt attempt, ExamSnapshot exam) {
+    private StartExamResponse startResponse(GuestAttempt attempt, ExamSnapshot exam) {
         Map<UUID, ExamSnapshot.PartSnap> parts = exam.parts().stream()
                 .collect(Collectors.toMap(ExamSnapshot.PartSnap::id, p -> p));
-        Map<UUID, Integer> indexes = PartOrder.indexes(attempt.order);
+        Map<UUID, Integer> indexes = PartOrder.indexes(attempt.getPartOrder());
         Integer limit = exam.examType() == ExamType.MOCK ? exam.durationMinutes() : null;
-        return StartExamResponse.builder().submissionId(attempt.token).examId(exam.examId())
+        return StartExamResponse.builder().submissionId(attempt.getId()).examId(exam.examId())
                 .mode(exam.examType().name()).totalQuestions(exam.totalQuestions())
                 .timeLimitMinutes(limit).serverNow(OffsetDateTime.now(clock))
-                .startedAt(attempt.startedAt.atZone(clock.getZone()).toOffsetDateTime())
+                .startedAt(attempt.getStartedAt().atZone(clock.getZone()).toOffsetDateTime())
                 .expiresAt(limit == null ? null
-                        : attempt.startedAt.plusMinutes(limit)
+                        : attempt.getStartedAt().plusMinutes(limit)
                                 .atZone(clock.getZone()).toOffsetDateTime())
-                .partOrder(attempt.order).parts(attempt.order.stream().map(parts::get)
+                .partOrder(attempt.getPartOrder()).parts(attempt.getPartOrder().stream().map(parts::get)
                         .map(p -> StartExamResponse.PartTimeDto.builder().partId(p.id())
                                 .partName(p.name()).orderIndex(p.orderIndex())
                                 .displayIndex(indexes.get(p.id()))
-                                .recommendedTimeSeconds(attempt.recommendedTimes.get(p.id())).build())
+                                .recommendedTimeSeconds(attempt.getRecommendedTimes().get(p.id())).build())
                         .toList())
                 .build();
     }
@@ -329,17 +349,26 @@ public class GuestService {
         videos.requireGuestAccess(id);
     }
 
-    private Attempt requireAttempt(UUID token, UUID examId) {
-        Attempt attempt = token == null ? null : attempts.get(token);
-        if (attempt == null || !examId.equals(attempt.examId)) {
-            throw error(HttpStatus.NOT_FOUND, "Phiên khách không tồn tại hoặc đã hết hạn.");
+    private GuestAttempt requireAttempt(UUID token, UUID examId, boolean lock) {
+        if (token != null) {
+            GuestAttempt attempt = (lock ? attempts.findLockedById(token) : attempts.findById(token)).orElse(null);
+            if (attempt != null && examId.equals(attempt.getExamId())
+                    && now().isBefore(attempt.getStartedAt().plus(SESSION_TTL))) {
+                return attempt;
+            }
         }
-        if (!LocalDateTime.now(clock).isBefore(attempt.startedAt.plus(SESSION_TTL))) {
-            if (attempt != null)
-                attempts.remove(token, attempt);
-            throw error(HttpStatus.NOT_FOUND, "Phiên khách không tồn tại hoặc đã hết hạn.");
+        throw error(HttpStatus.NOT_FOUND, "Phiên khách không tồn tại hoặc đã hết hạn.");
+    }
+
+    private static void requireSubmitted(GuestAttempt attempt) {
+        if (attempt.getSubmittedAt() == null) {
+            throw error(HttpStatus.FORBIDDEN, "Chỉ xem được đáp án sau khi nộp bài.");
         }
-        return attempt;
+    }
+
+    /** PostgreSQL chỉ giữ tới micro giây; cắt sẵn để giá trị trả về khớp với giá trị đọc lại từ DB. */
+    private LocalDateTime now() {
+        return LocalDateTime.now(clock).truncatedTo(ChronoUnit.MICROS);
     }
 
     private static ExamResponseDto withoutAnswerUrl(ExamResponseDto dto) {
@@ -348,28 +377,5 @@ public class GuestService {
 
     private static ResponseStatusException error(HttpStatus status, String message) {
         return new ResponseStatusException(status, message);
-    }
-
-    private static final class Attempt {
-        private final UUID token = UUID.randomUUID();
-        private final UUID examId;
-        private final LocalDateTime startedAt;
-        private final List<UUID> order;
-        private final Map<UUID, Integer> seconds = new HashMap<>();
-        private final Map<UUID, Integer> recommendedTimes = new HashMap<>();
-        private UUID activePart;
-        private LocalDateTime partStartedAt;
-        private ExamResultResponse result;
-
-        private Attempt(ExamSnapshot exam, LocalDateTime startedAt) {
-            this.examId = exam.examId();
-            this.startedAt = startedAt;
-            this.order = exam.shuffleParts() && exam.examType() != ExamType.HOMEWORK
-                    ? PartOrder.shuffled(exam)
-                    : new ArrayList<>(exam.parts().stream()
-                            .map(ExamSnapshot.PartSnap::id).toList());
-            exam.parts().forEach(part ->
-                    recommendedTimes.put(part.id(), part.recommendedTimeSeconds()));
-        }
     }
 }

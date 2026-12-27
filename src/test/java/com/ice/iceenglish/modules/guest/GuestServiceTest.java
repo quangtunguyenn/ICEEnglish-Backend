@@ -33,12 +33,15 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 class GuestServiceTest {
@@ -55,16 +58,27 @@ class GuestServiceTest {
     private final SubmissionRepository submissionRepository = mock(SubmissionRepository.class);
     private final SubDetailRepository detailRepository = mock(SubDetailRepository.class);
     private final PartTimeLogRepository logRepository = mock(PartTimeLogRepository.class);
+    private final GuestAttemptRepository attempts = mock(GuestAttemptRepository.class);
+    private final Map<UUID, GuestAttempt> saved = new HashMap<>();
     private final MutableClock clock = new MutableClock();
     private GuestService service;
     private ExamSnapshot exam;
 
     @BeforeEach
     void setUp() {
+        when(attempts.save(any())).thenAnswer(call -> {
+            GuestAttempt attempt = call.getArgument(0);
+            if (attempt.getId() == null) attempt.setId(UUID.randomUUID());
+            saved.put(attempt.getId(), attempt);
+            return attempt;
+        });
+        when(attempts.findById(any())).thenAnswer(call -> Optional.ofNullable(saved.get(call.<UUID>getArgument(0))));
+        when(attempts.findLockedById(any()))
+                .thenAnswer(call -> Optional.ofNullable(saved.get(call.<UUID>getArgument(0))));
         SubmissionService grading = new SubmissionService(submissionRepository, detailRepository, logRepository,
                 mock(QuestionRepository.class), mock(ExamPartRepository.class), mock(ExamRepository.class),
                 snapshots, mock(UserRepository.class), clock);
-        service = new GuestService(30,
+        service = new GuestService(30, 3, attempts,
                 examRepository, snapshots, exams, videos, grading, clock);
         when(examRepository.findByStatusAndExamTypeOrderByCreatedAtDesc(
                 ExamStatus.PUBLISHED, ExamType.MOCK)).thenReturn(List.of());
@@ -105,6 +119,15 @@ class GuestServiceTest {
         assertEquals(15, service.partLogs(examId, token).get(0).getTimeSpentSeconds());
         assertEquals(result, service.submitExam(examId, token, request(questionId, "A")));
         verifyNoInteractions(submissionRepository, detailRepository, logRepository);
+    }
+
+    @Test
+    void refusesNewAttemptsOnlyAfterDailyLimit() {
+        UUID token = service.startExam(examId, null).getSubmissionId();
+        when(attempts.countByStartedAtAfter(any())).thenReturn(3L);
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, assertThrows(ResponseStatusException.class,
+                () -> service.startExam(examId, null)).getStatusCode());
+        assertEquals(token, service.startExam(examId, token).getSubmissionId());
     }
 
     @Test
