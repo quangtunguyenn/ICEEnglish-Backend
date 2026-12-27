@@ -62,9 +62,10 @@ public class SecurityConfig {
                                 "/api/v1/auth/unsubscribe",
                                 "/api/v1/events", "/api/v1/enrollments", "/api/v1/enrollments/*/claim",
                                 "/api/v1/enrollments/*/activation", "/api/v1/payments/sepay",
-                                "/api/v1/campaign/entries", "/api/v1/campaign/ideas").permitAll()
+                                "/api/v1/campaign/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/site", "/api/v1/site/teacher-photo",
-                                "/api/v1/enrollments/*", "/api/v1/reports/*", "/api/v1/campaign").permitAll()
+                                "/api/v1/enrollments/*", "/api/v1/reports/*", "/api/v1/campaign", "/api/v1/campaign/**").permitAll()
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/campaign/seats/*").permitAll()
                         // Tài khoản miễn phí (MEMBER) chỉ tự quản lý tài khoản và dữ liệu tự học của mình;
                         // nội dung thì dùng các API /guest như khách. Mọi API còn lại dành cho học viên và nhân sự.
                         .requestMatchers("/api/v1/auth/profile", "/api/v1/account", "/api/v1/account/**").authenticated()
@@ -107,7 +108,7 @@ public class SecurityConfig {
                 .toList());
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Origin",
-                "X-Guest-Attempt"));
+                "X-Guest-Attempt", "X-Seat"));
         configuration.setExposedHeaders(List.of("Authorization"));
         configuration.setAllowCredentials(false);
 

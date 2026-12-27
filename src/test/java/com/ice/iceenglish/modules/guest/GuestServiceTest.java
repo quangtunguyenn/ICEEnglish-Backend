@@ -79,7 +79,8 @@ class GuestServiceTest {
                 mock(QuestionRepository.class), mock(ExamPartRepository.class), mock(ExamRepository.class),
                 snapshots, mock(UserRepository.class), clock);
         service = new GuestService(30, 3, attempts,
-                examRepository, snapshots, exams, videos, grading, clock);
+                examRepository, snapshots, exams, videos, grading, clock,
+                mock(com.ice.iceenglish.modules.campaign.CampaignSeatService.class));
         when(examRepository.findByStatusAndExamTypeOrderByCreatedAtDesc(
                 ExamStatus.PUBLISHED, ExamType.MOCK)).thenReturn(List.of());
         when(examRepository.findByStatusAndExamTypeOrderByCreatedAtDesc(

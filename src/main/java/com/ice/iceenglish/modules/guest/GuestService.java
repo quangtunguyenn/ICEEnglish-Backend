@@ -1,5 +1,6 @@
 package com.ice.iceenglish.modules.guest;
 
+import com.ice.iceenglish.modules.campaign.CampaignSeatService;
 import com.ice.iceenglish.modules.exams.dto.ExamResponseDto;
 import com.ice.iceenglish.modules.exams.dto.ExamSnapshot;
 import com.ice.iceenglish.modules.exams.enums.ExamStatus;
@@ -56,12 +57,14 @@ public class GuestService {
     private final long graceSeconds;
     private final long maxAttemptsPerDay;
     private final GuestAttemptRepository attempts;
+    private final CampaignSeatService seats;
 
     public GuestService(@Value("${app.exam.submit-grace-seconds:30}") long graceSeconds,
             @Value("${app.guest.max-attempts-per-day:20000}") long maxAttemptsPerDay,
             GuestAttemptRepository attempts, ExamRepository examRepository, ExamSnapshotService snapshots,
             ExamService exams, VideoService videos,
-            SubmissionService submissions, Clock clock) {
+            SubmissionService submissions, Clock clock, CampaignSeatService seats) {
+        this.seats = seats;
         this.graceSeconds = graceSeconds;
         this.maxAttemptsPerDay = maxAttemptsPerDay;
         this.attempts = attempts;
@@ -118,7 +121,18 @@ public class GuestService {
 
     @Transactional
     public StartExamResponse startExam(UUID id, UUID token) {
-        return start(requireSampleExam(id), token);
+        return startExam(id, token, null);
+    }
+
+    /** {@code ticket}: vé giữ chỗ của chiến dịch, mở được đề của tuần dù đề không dành cho khách. */
+    @Transactional
+    public StartExamResponse startExam(UUID id, UUID token, UUID ticket) {
+        boolean invited = seats.opens(ticket, id);
+        StartExamResponse started = start(invited ? requireExam(id) : requireSampleExam(id, token), token);
+        if (invited) {
+            seats.started(ticket, started.getSubmissionId());
+        }
+        return started;
     }
 
     @Transactional
@@ -157,7 +171,7 @@ public class GuestService {
     }
 
     public ExamResponseDto examDetail(UUID id, UUID token) {
-        ExamSnapshot exam = requireSampleExam(id);
+        ExamSnapshot exam = requireSampleExam(id, token);
         GuestAttempt attempt = requireAttempt(token, id, false);
         ExamResponseDto dto = withoutAnswerUrl(exams.getExamDetail(id, false));
         Map<UUID, ExamResponseDto.ExamPartDto> parts = dto.getParts().stream()
@@ -175,7 +189,7 @@ public class GuestService {
 
     @Transactional
     public void track(UUID id, UUID partId, UUID token) {
-        ExamSnapshot exam = requireSampleExam(id);
+        ExamSnapshot exam = requireSampleExam(id, token);
         GuestAttempt attempt = requireAttempt(token, id, true);
         LocalDateTime now = now();
         ensureActive(attempt, exam, now, false);
@@ -193,17 +207,17 @@ public class GuestService {
 
     @Transactional
     public ExamResultResponse submitExam(UUID id, UUID token, SubmitExamRequest request) {
-        return submit(requireSampleExam(id), token, request);
+        return submit(requireSampleExam(id, token), token, request);
     }
 
     public List<ExamResultResponse.PartTimeLogDto> partLogs(UUID id, UUID token) {
-        ExamSnapshot exam = requireSampleExam(id);
+        ExamSnapshot exam = requireSampleExam(id, token);
         GuestAttempt attempt = requireAttempt(token, id, false);
         return logs(attempt, exam, attempt.getSubmittedAt() == null ? now() : attempt.getSubmittedAt());
     }
 
     public AnswerUrlResponse answerUrl(UUID id, UUID token) {
-        requireSampleExam(id);
+        requireSampleExam(id, token);
         requireSubmitted(requireAttempt(token, id, false));
         String url = exams.getExamDetail(id, false).getAnswersUrl();
         if (url == null || url.isBlank()) {
@@ -321,13 +335,20 @@ public class GuestService {
                 .build();
     }
 
-    private ExamSnapshot requireSampleExam(UUID id) {
+    /** Lượt đã mở bằng vé thì chính mã lượt là chìa khóa cho các bước sau. */
+    private ExamSnapshot requireSampleExam(UUID id, UUID token) {
+        ExamSnapshot exam = requireExam(id);
+        if (!exam.guestAccessible() && (token == null || attempts.findById(token)
+                .filter(attempt -> id.equals(attempt.getExamId())).isEmpty())) {
+            throw error(HttpStatus.FORBIDDEN, "Đề này dành cho học viên ICE English.");
+        }
+        return exam;
+    }
+
+    private ExamSnapshot requireExam(UUID id) {
         ExamSnapshot exam = requirePublished(id);
         if (exam.examType() != ExamType.GENERAL_EXAM && exam.examType() != ExamType.MOCK) {
             throw error(HttpStatus.NOT_FOUND, "Không tìm thấy đề mẫu.");
-        }
-        if (!exam.guestAccessible()) {
-            throw error(HttpStatus.FORBIDDEN, "Đề này dành cho học viên ICE English.");
         }
         return exam;
     }

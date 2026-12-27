@@ -17,9 +17,9 @@ public record SiteInfo(Teacher teacher, String schedule, String openingDate, Str
     public record Bank(String bin, String name, String accountNumber, String accountName) {
     }
 
-    /** Chuỗi "Giả sử": tắt được bất cứ lúc nào, đổi danh sách trường và chọn đề tặng sau khi giải câu của tuần. */
+    /** Chuỗi "Giả sử": tắt được bất cứ lúc nào, đổi danh sách trường, đặt đoạn thầy chữa đề thật ở trang chủ. */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Campaign(Boolean off, List<String> schools, String examId) {
+    public record Campaign(Boolean off, List<String> schools, String lessonVideo) {
     }
 
     static SiteInfo empty() {

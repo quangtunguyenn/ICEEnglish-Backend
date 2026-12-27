@@ -39,7 +39,8 @@ public class SiteSettingsService {
 
     private static final int MAX_PHOTO_BYTES = 300_000;
     private static final Pattern GOOGLE_CLIENT_ID = Pattern.compile("[0-9]+-[a-z0-9]+\\.apps\\.googleusercontent\\.com");
-    private static final Pattern EXAM_ID = Pattern.compile("[0-9a-fA-F-]{36}");
+    private static final java.util.Set<String> VIDEO_HOSTS =
+            java.util.Set.of("tiktok.com", "facebook.com", "fb.watch", "youtube.com", "youtu.be");
     private static final Pattern BANK_BIN = Pattern.compile("\\d{6}");
     private static final Pattern BANK_ACCOUNT = Pattern.compile("[0-9A-Za-z]{4,19}");
 
@@ -178,11 +179,26 @@ public class SiteSettingsService {
         if (schools.size() > 12) {
             throw AccountRules.badRequest("Chọn tối đa 12 trường để danh sách dễ bấm.");
         }
-        String examId = text(input.examId(), 36, "Đề tặng");
-        if (examId != null && !EXAM_ID.matcher(examId).matches()) {
-            throw AccountRules.badRequest("Bạn chọn đề tặng trong danh sách nhé.");
+        return new Campaign(Boolean.TRUE.equals(input.off()), schools, videoUrl(input.lessonVideo()));
+    }
+
+    /** Chỉ nhận video đặt ở TikTok, Facebook, YouTube: website không tự chứa video. */
+    public static String videoUrl(String raw) {
+        String url = text(raw, 300, "Đường dẫn video");
+        if (url == null) {
+            return null;
         }
-        return new Campaign(Boolean.TRUE.equals(input.off()), schools, examId);
+        try {
+            java.net.URI uri = java.net.URI.create(url);
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT);
+            if ("https".equals(uri.getScheme())
+                    && VIDEO_HOSTS.stream().anyMatch(known -> host.equals(known) || host.endsWith("." + known))) {
+                return url;
+            }
+        } catch (IllegalArgumentException notAnAddress) {
+            // Báo lỗi chung ở dưới.
+        }
+        throw AccountRules.badRequest("Đường dẫn video phải là liên kết TikTok, Facebook hoặc YouTube, bắt đầu bằng https://.");
     }
 
     private static Bank bank(Bank input) {

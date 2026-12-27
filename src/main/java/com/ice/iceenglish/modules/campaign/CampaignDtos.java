@@ -5,60 +5,123 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 public final class CampaignDtos {
     private CampaignDtos() {
     }
 
-    /**
-     * Có cả đáp án: trang hiện lời giải ngay khi học sinh chọn xong, kể cả lúc máy chủ chậm. Cuộc chơi đếm số bạn
-     * tham gia chứ không đếm câu đúng nên xem trước đáp án cũng không lợi gì.
-     */
-    public record Round(int week, LocalDate opensOn, LocalDate countsUntil, String situation, String topic, String question,
-            List<String> options, String answer, String explanation, String videoUrl, boolean aca, String winner) {
-        static Round from(CampaignRound r) {
-            return new Round(r.getWeek(), r.getOpensOn(), r.countsUntil(), r.getSituation(), r.getTopic(), r.getQuestion(),
-                    List.of(r.getOptionA(), r.getOptionB(), r.getOptionC(), r.getOptionD()), r.getAnswer(),
-                    r.getExplanation(), r.getVideoUrl(), r.isFromAca(), r.getWinner());
-        }
-    }
-
-    public record SchoolCount(String school, long count) {
-    }
-
-    /** {@code current} trống khi chưa mở tuần nào; {@code nextOpensOn} chỉ lộ ngày, không lộ tình huống sắp tới. */
-    public record View(boolean on, List<String> schools, String examId, Round current, boolean counting,
-            List<SchoolCount> standings, long total, String resting, LocalDate nextOpensOn, List<Round> past) {
-    }
-
-    public record EntryRequest(Integer week, String device, String school, String choice) {
-    }
-
-    /** {@code counted} sai khi tuần đó đã khép lại. {@code position}: bạn thứ mấy của trường trong tuần. */
-    public record Receipt(boolean counted, String school, long position, long schoolTotal, long total) {
-    }
-
-    public record IdeaRequest(Integer week, String device, String idea) {
+    /** {@code passage} trỏ tới một bài đọc trong {@link Content#passages()}; nhiều câu dùng chung một bài. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Question(String type, String text, List<String> options, String answer, String explanation, String passage) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record RoundRequest(Integer week, LocalDate opensOn, String situation, String topic, String question,
-            List<String> options, String answer, String explanation, String videoUrl, Boolean aca, Boolean published,
-            String winner) {
+    public record Content(List<Question> questions, Map<String, String> passages) {
     }
 
-    public record SchoolStats(String school, long count, long correct) {
+    /**
+     * Có cả đáp án: trang chấm ngay trên máy học sinh, kể cả lúc máy chủ chậm. Đua trường đếm số bạn chứ không
+     * đếm câu đúng nên xem trước đáp án cũng không lợi gì.
+     */
+    public record Round(int week, LocalDate opensOn, LocalDateTime closesAt, String title, String topic, String source,
+            int minutes, List<Question> questions, Map<String, String> passages, String inviteLine, String mainButton,
+            LocalDateTime sessionAt, boolean hasExam, String videoUrl, String winner) {
+        static Round from(CampaignRound r) {
+            Content content = r.readContent();
+            return new Round(r.getWeek(), r.getOpensOn(), r.closesAt(), r.getTitle(), r.getTopic(), r.getSource(),
+                    r.getMinutes(), content.questions(), content.passages(), r.getInviteLine(), r.getMainButton(),
+                    r.getSessionAt(), r.getExamId() != null, r.getVideoUrl(), r.getWinner());
+        }
     }
 
-    public record Idea(String school, String idea, LocalDateTime createdAt) {
+    public record PastRound(int week, LocalDate opensOn, String title, String topic, int questionCount, String winner) {
     }
 
-    public record AdminRound(int week, LocalDate opensOn, LocalDate countsUntil, String situation, String topic,
-            String question, List<String> options, String answer, String explanation, String videoUrl, boolean aca,
-            boolean published, boolean complete, String winner, List<SchoolStats> schools, List<String> otherSchools,
-            List<Idea> ideas) {
+    /** {@code count} chỉ có khi đủ đông; trước đó trang chỉ nêu tên trường. */
+    public record SchoolCount(String school, Long count) {
+    }
+
+    /** {@code nextOpensOn} chỉ lộ ngày, không lộ tình huống sắp tới. */
+    public record View(boolean on, List<String> schools, Round current, boolean counting, List<SchoolCount> standings,
+            String resting, LocalDate nextOpensOn, LocalDateTime nextSessionAt, List<PastRound> past) {
+    }
+
+    public record EntryRequest(Integer week, String device, String school, String takesExam, String answers,
+            Integer seconds, String classCode) {
+    }
+
+    /** {@code position}: bạn thứ mấy của trường trong tuần. */
+    public record Receipt(boolean counted, String school, long position, ClassView classRoom) {
+    }
+
+    public record TeacherQuestionRequest(Integer week, String device, String question) {
+    }
+
+    public record ClassRequest(String school, String name, Integer week, String device) {
+    }
+
+    /** {@code place}: lớp đủ {@code goal} bạn thứ mấy trong tuần, trống khi chưa đủ. */
+    public record ClassView(String code, String school, String name, long count, int goal, Integer place, int weeklyLimit) {
+    }
+
+    public record SeatRequest(String name, String phone, Boolean consent, String school, String source, String scoreNote) {
+    }
+
+    public record SeatView(UUID id, String name, int week, LocalDateTime sessionAt, String sessionUrl, UUID examId,
+            String examTitle, Integer examMinutes, LocalDateTime examClosesAt, boolean examStarted, Integer examCorrect,
+            Integer examTotal) {
+    }
+
+    /* ── Quản trị ── */
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record RoundRequest(Integer week, LocalDate opensOn, String title, String topic, String source, Integer minutes,
+            List<Question> questions, Map<String, String> passages, String inviteLine, String mainButton,
+            LocalDateTime sessionAt, Boolean noSession, String sessionUrl, UUID examId, String videoUrl,
+            Boolean published, String winner) {
+    }
+
+    public record SchoolStats(String school, long count) {
+    }
+
+    /** {@code picks}: số bạn chọn A, B, C, D, bỏ trống. */
+    public record QuestionStats(int number, String answer, List<Integer> picks, int wrong, int total) {
+    }
+
+    public record ClassStats(String code, String school, String name, long count, LocalDateTime reachedAt) {
+    }
+
+    public record TeacherQuestion(String school, String question, LocalDateTime createdAt) {
+    }
+
+    public record AdminRound(int week, LocalDate opensOn, LocalDateTime closesAt, String title, String topic, String source,
+            int minutes, List<Question> questions, Map<String, String> passages, String inviteLine, String mainButton,
+            LocalDateTime sessionAt, String sessionUrl, UUID examId, String videoUrl, boolean published, String winner) {
+    }
+
+    public record RoundStats(int week, List<SchoolStats> schools, List<String> otherSchools, Map<String, Long> takesExam,
+            List<QuestionStats> questions, List<ClassStats> classes, List<TeacherQuestion> teacherQuestions,
+            List<QuestionStats> examQuestions) {
     }
 
     public record ImportResult(int added, int updated, int skipped) {
+    }
+
+    public record AdminSeat(UUID id, int week, String name, String phone, String school, String source, String scoreNote,
+            LocalDateTime sessionAt, boolean attended, boolean examStarted, Integer examCorrect, Integer examTotal,
+            LocalDateTime createdAt) {
+    }
+
+    public record AttendanceRequest(boolean attended) {
+    }
+
+    /** Một dòng của buổi họp số thứ Hai. */
+    public record ReportRow(int week, LocalDate opensOn, String title, Integer views, long visits, long started, long scored,
+            long classes, long seats, long attended, long students, String note) {
+    }
+
+    public record ReportNote(Integer views, String note) {
     }
 }

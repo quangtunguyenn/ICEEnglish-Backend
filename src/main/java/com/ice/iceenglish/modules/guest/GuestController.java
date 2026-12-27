@@ -38,8 +38,9 @@ public class GuestController {
 
     @PostMapping("/exams/{examId}/start")
     public StartExamResponse start(@PathVariable UUID examId,
-            @RequestHeader(value = "X-Guest-Attempt", required = false) UUID token) {
-        return service.startExam(examId, token);
+            @RequestHeader(value = "X-Guest-Attempt", required = false) UUID token,
+            @RequestHeader(value = "X-Seat", required = false) UUID ticket) {
+        return service.startExam(examId, token, ticket);
     }
 
     @GetMapping("/exams/{examId}")

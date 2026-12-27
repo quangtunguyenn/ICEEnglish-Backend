@@ -77,7 +77,8 @@ class VideoVocabularyPostgresIntegrationTest {
         GuestService guest = new GuestService(30, 1000, mock(com.ice.iceenglish.modules.guest.GuestAttemptRepository.class),
                 mock(com.ice.iceenglish.modules.exams.repository.ExamRepository.class),
                 mock(ExamSnapshotService.class), mock(ExamService.class), service,
-                mock(SubmissionService.class), Clock.systemUTC());
+                mock(SubmissionService.class), Clock.systemUTC(),
+                mock(com.ice.iceenglish.modules.campaign.CampaignSeatService.class));
         assertEquals(direct, guest.vocabularies(response.getVideoId()));
         assertEquals(direct, guest.learningContent(response.getVideoId()).getVocabularies());
         assertEquals(404, assertThrows(ResponseStatusException.class,
