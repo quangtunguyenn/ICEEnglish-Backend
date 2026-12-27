@@ -92,6 +92,9 @@ public class EnrollmentService {
         enrollment.setPhone(phone);
         enrollment.setEmail(email != null ? email : user == null ? enrollment.getEmail() : user.getEmail());
         enrollment.setNote(AccountRules.note(input.note(), 500));
+        if (enrollment.getSource() == null) {
+            enrollment.setSource(AccountRules.note(input.source(), 40));
+        }
         if (user != null) {
             enrollment.setUserId(user.getId());
         }

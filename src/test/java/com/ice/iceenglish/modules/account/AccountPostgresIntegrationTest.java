@@ -118,7 +118,7 @@ class AccountPostgresIntegrationTest {
 
     @Test
     void migrationLoadsStarterContentSoTheSiteIsNotEmpty() throws Exception {
-        assertEquals(List.of("21", "22", "23"), jdbc.queryForList(
+        assertEquals(List.of("21", "22", "23", "24"), jdbc.queryForList(
                 "SELECT version FROM flyway_schema_history WHERE type = 'SQL' ORDER BY installed_rank", String.class));
         mvc.perform(get("/api/v1/guest/exams").param("mode", "MOCK")).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].totalQuestions").value(40)).andExpect(jsonPath("$[0].accessible").value(true));

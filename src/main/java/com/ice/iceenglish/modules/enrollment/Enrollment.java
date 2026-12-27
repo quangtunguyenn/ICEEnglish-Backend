@@ -61,6 +61,10 @@ public class Enrollment {
     @Column(length = 500)
     private String note;
 
+    /** Kênh đưa bạn ấy tới ICE: tiktok, facebook, zalo... */
+    @Column(length = 40)
+    private String source;
+
     @Column(nullable = false)
     private Integer amount;
 

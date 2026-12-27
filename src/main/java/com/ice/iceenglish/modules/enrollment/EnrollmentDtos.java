@@ -10,7 +10,7 @@ public final class EnrollmentDtos {
     private EnrollmentDtos() {
     }
 
-    public record CreateRequest(String fullName, String phone, String email, String note) {
+    public record CreateRequest(String fullName, String phone, String email, String note, String source) {
     }
 
     /** Bản cho người ghi danh. {@code needsActivation}: đã nhận học phí nhưng tài khoản chưa có mật khẩu. */
@@ -18,12 +18,12 @@ public final class EnrollmentDtos {
             boolean needsActivation) {
     }
 
-    public record Row(UUID id, String code, UUID userId, String fullName, String phone, String email, String note, int amount,
-            Status status, LocalDateTime createdAt, LocalDateTime claimedAt, LocalDateTime paidAt, String confirmedBy,
+    public record Row(UUID id, String code, UUID userId, String fullName, String phone, String email, String note, String source,
+            int amount, Status status, LocalDateTime createdAt, LocalDateTime claimedAt, LocalDateTime paidAt, String confirmedBy,
             String paymentRef) {
         static Row from(Enrollment e) {
             return new Row(e.getId(), e.getCode(), e.getUserId(), e.getFullName(), e.getPhone(), e.getEmail(), e.getNote(),
-                    e.getAmount(), e.getStatus(), e.getCreatedAt(), e.getClaimedAt(), e.getPaidAt(), e.getConfirmedBy(),
+                    e.getSource(), e.getAmount(), e.getStatus(), e.getCreatedAt(), e.getClaimedAt(), e.getPaidAt(), e.getConfirmedBy(),
                     e.getPaymentRef());
         }
     }

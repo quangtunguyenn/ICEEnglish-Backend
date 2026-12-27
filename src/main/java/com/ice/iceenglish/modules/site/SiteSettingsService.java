@@ -8,6 +8,7 @@ import com.ice.iceenglish.core.cache.CacheRegistry;
 import com.ice.iceenglish.core.mail.Mailer;
 import com.ice.iceenglish.modules.account.AccountRules;
 import com.ice.iceenglish.modules.site.SiteInfo.Bank;
+import com.ice.iceenglish.modules.site.SiteInfo.Campaign;
 import com.ice.iceenglish.modules.site.SiteInfo.Teacher;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -19,6 +20,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
+import java.util.List;
 import java.util.regex.Pattern;
 
 @Service
@@ -37,6 +39,7 @@ public class SiteSettingsService {
 
     private static final int MAX_PHOTO_BYTES = 300_000;
     private static final Pattern GOOGLE_CLIENT_ID = Pattern.compile("[0-9]+-[a-z0-9]+\\.apps\\.googleusercontent\\.com");
+    private static final Pattern EXAM_ID = Pattern.compile("[0-9a-fA-F-]{36}");
     private static final Pattern BANK_BIN = Pattern.compile("\\d{6}");
     private static final Pattern BANK_ACCOUNT = Pattern.compile("[0-9A-Za-z]{4,19}");
 
@@ -163,7 +166,23 @@ public class SiteSettingsService {
         return new SiteInfo(teacher, text(input.schedule(), 200, "Lịch học"), text(input.openingDate(), 100, "Khai giảng"),
                 text(input.trial(), 200, "Học thử"), text(input.notice(), 160, "Thông báo"), zalo,
                 text(input.address(), 250, "Địa chỉ"), text(input.legalName(), 200, "Tên đơn vị"), bank(input.bank()),
-                googleClientId, AccountRules.emailOrNull(input.notifyEmail()));
+                googleClientId, AccountRules.emailOrNull(input.notifyEmail()), campaign(input.campaign()));
+    }
+
+    private static Campaign campaign(Campaign input) {
+        if (input == null) {
+            return null;
+        }
+        List<String> schools = input.schools() == null ? List.of() : input.schools().stream()
+                .map(school -> text(school, 60, "Tên trường")).filter(java.util.Objects::nonNull).distinct().toList();
+        if (schools.size() > 12) {
+            throw AccountRules.badRequest("Chọn tối đa 12 trường để danh sách dễ bấm.");
+        }
+        String examId = text(input.examId(), 36, "Đề tặng");
+        if (examId != null && !EXAM_ID.matcher(examId).matches()) {
+            throw AccountRules.badRequest("Bạn chọn đề tặng trong danh sách nhé.");
+        }
+        return new Campaign(Boolean.TRUE.equals(input.off()), schools, examId);
     }
 
     private static Bank bank(Bank input) {

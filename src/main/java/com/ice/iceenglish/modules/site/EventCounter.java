@@ -29,7 +29,9 @@ public class EventCounter {
     static final Set<String> FROM_BROWSER = Set.of(
             "visit", "mini_test_started", "mini_test_finished", "exam_started", "exam_submitted", "words_saved",
             "review_done", "roadmap_made", "chat_opened", "chat_asked", "ai_explained", "course_viewed",
-            "enroll_viewed", "parent_share", "report_viewed", "phone_tapped");
+            "enroll_viewed", "parent_share", "report_viewed", "phone_tapped",
+            "campaign_viewed", "campaign_answered", "campaign_shared",
+            "from_tiktok", "from_facebook", "from_zalo", "from_google", "from_friend");
 
     private record Key(LocalDate day, String name) {
     }
