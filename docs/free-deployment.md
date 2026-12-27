@@ -55,11 +55,11 @@ Chuyển sang Cloud Run khi thường xuyên có trên 20 em cùng lúc: làm m�
 ## 3. Frontend (Cloudflare Workers, trang tĩnh)
 
 1. Cloudflare > Compute > Workers & Pages > Create application > From Git repository, chọn `ICEEnglish-Frontend`.
-2. Tên project phải là `iceenglish` (khớp `wrangler.jsonc`), nhánh `redesign`, build command `npm run build`,
+2. Tên project phải là `iceenglish-frontend` (khớp `wrangler.jsonc`), nhánh `redesign`, build command `npm run build`,
    deploy command `npx wrangler deploy`.
-3. Biến lúc build: `VITE_API_BASE_URL` (URL của backend), `NODE_VERSION` = `22`, và `VITE_POSTHOG_KEY` nếu dùng thống kê.
-   Đổi biến xong phải build lại.
-4. Kiểm tra ở `https://iceenglish.quangtunguyenn.workers.dev`. Backend chỉ nhận các địa chỉ có trong
+3. Địa chỉ backend và khóa PostHog (đều công khai) nằm trong `.env.production` của repo frontend.
+   Sửa file đó rồi push là web tự build lại.
+4. Kiểm tra ở `https://iceenglish-frontend.quangtunguyenn.workers.dev`. Backend chỉ nhận các địa chỉ có trong
    `APP_CORS_ALLOWED_ORIGINS` (`render.yaml`).
 5. Khi đã ổn, gắn `iceenglish.vn` và `www.iceenglish.vn` trong Settings > Domains & Routes, sau khi xóa bản ghi DNS cũ
    trỏ về VPS.
