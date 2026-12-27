@@ -464,3 +464,18 @@ Response có cùng cấu trúc và trả trạng thái mới. Đây là API **to
 - `PATCH /answers-revealed` là toggle; nên đọc trạng thái hiện tại trước khi hiển thị nút thao tác để tránh toggle nhầm.
 - Cache nội dung backend được làm mới sau khi tạo learning bundle, publish, archive và toggle đáp án.
 - Không có API quản trị user để list/update/delete; hiện chỉ có tạo học sinh.
+
+## 7. Tài khoản, ghi danh, cài đặt và chiến dịch
+
+Chỉ ADMIN trừ khi ghi khác. Kiểu dữ liệu đầy đủ nằm ở các lớp request/response trong `modules/{account,site,enrollment,campaign}`.
+
+| Việc | API |
+|---|---|
+| Danh sách, tạo, xóa tài khoản | `GET, POST /api/v1/admin/accounts`, `DELETE /api/v1/admin/accounts/{id}` |
+| Đổi quyền, tạo liên kết đặt lại mật khẩu | `PATCH /api/v1/admin/accounts/{id}/role`, `POST /api/v1/admin/accounts/{id}/link` |
+| Đơn ghi danh | `GET /api/v1/admin/enrollments`, `POST .../{id}/confirm`, `POST .../{id}/cancel` |
+| Cài đặt website, ảnh giảng viên | `GET, PUT /api/v1/admin/site`, `PUT /api/v1/admin/site/teacher-photo` |
+| Số liệu truy cập và chuyển đổi | `GET /api/v1/admin/overview` |
+| Bài hằng tuần | `GET /api/v1/admin/campaign/rounds`, `PUT, DELETE .../rounds/{week}`, `GET .../rounds/{week}/stats`, `POST .../import` |
+| Số liệu thứ Hai | `GET /api/v1/admin/campaign/report`, `PATCH .../report/{week}` |
+| Phiếu giữ chỗ | `GET /api/v1/admin/campaign/seats`, `PATCH, DELETE .../seats/{id}` |

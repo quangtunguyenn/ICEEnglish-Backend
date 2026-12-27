@@ -108,6 +108,70 @@ bài tập và một bài đọc dành cho học viên). Mạng đứt giữa ch
 **Giáo viên đọc lại các đề trong mục Đề thi → Xem trước.** Đề chưa ưng thì bấm **Gỡ đề**. File gốc nằm ở
 `frontend/ICEEnglishFrontend/src/content/starter`.
 
+## 8. Gửi email tự động (Resend, miễn phí 100 thư/ngày, 3.000 thư/tháng)
+
+Chưa có khóa thì website vẫn chạy: học sinh dùng tài khoản và ghi danh bình thường, chỉ là không có thư gửi đi, và quên mật khẩu phải nhờ
+quản trị tạo liên kết đặt lại (Quản trị > Tài khoản).
+
+1. Tạo tài khoản tại https://resend.com, vào **Domains > Add domain**, nhập `iceenglish.vn`.
+2. Resend đưa vài bản ghi DNS. Mở Cloudflare > `iceenglish.vn` > **DNS > Records**, thêm đúng từng bản ghi, để **Proxy: DNS only**.
+   Quay lại Resend bấm **Verify**.
+3. **API Keys > Create API key**, quyền **Sending access**, chỉ cho tên miền này.
+4. Render > `iceenglish-api` > **Environment** > thêm `RESEND_API_KEY` > **Save, rebuild, and deploy**.
+5. Quản trị > Cài đặt website: mục Email phải báo đã bật. Bấm "Quên mật khẩu" bằng email của mình để thử.
+
+Biến tùy chọn: `MAIL_FROM` (mặc định `ICE English <hoc@iceenglish.vn>`), `SITE_URL` (mặc định `https://iceenglish.vn`).
+Hệ thống tự dừng ở 95 thư mỗi ngày để chừa phần cho gói miễn phí. Render free chặn SMTP nên không dùng được Gmail SMTP.
+
+**Nhận thư ở contact@iceenglish.vn:** Cloudflare > `iceenglish.vn` > **Email > Email Routing > Get started**, tạo địa chỉ `contact`, chuyển về
+Gmail của ICE, bấm liên kết xác nhận trong Gmail. Tên miền hiện chưa có bản ghi MX nên trước khi làm bước này không thư nào tới được.
+
+## 9. Đăng nhập bằng Google (tùy chọn, miễn phí)
+
+1. https://console.cloud.google.com > dự án ICEEnglish > **APIs & Services > OAuth consent screen**: chọn External, điền tên và email, **Publish**.
+2. **Credentials > Create credentials > OAuth client ID > Web application**. Authorized JavaScript origins: `https://iceenglish.vn` và
+   `https://www.iceenglish.vn`. Không cần redirect URI, không cần client secret.
+3. Chép **Client ID** vào Quản trị > Cài đặt website > Google Client ID.
+
+Google chặn đăng nhập trong trình duyệt của Facebook, Zalo, TikTok, nên ở đó nút tự ẩn và học sinh dùng email với mật khẩu.
+
+## 10. Nhận học phí tự động (SePay, tùy chọn)
+
+Nhập tài khoản ngân hàng ở Quản trị > Cài đặt website, trang ghi danh sẽ hiện mã VietQR có sẵn số tiền và mã đơn. **Quét thử bằng ứng dụng
+ngân hàng thật và chuyển thử một khoản nhỏ trước khi mở cho học sinh.** Khi chưa có SePay, quản trị đối chiếu rồi bấm xác nhận từng đơn.
+
+Muốn tự xác nhận: tạo tài khoản SePay, liên kết ngân hàng, thêm webhook:
+
+- URL `https://iceenglish-api.onrender.com/api/v1/payments/sepay`, sự kiện **Có tiền vào**, kiểu chứng thực **API Key**.
+- Đặt đúng khóa đó vào `SEPAY_API_KEY` trên Render.
+
+## 11. Tài khoản quản trị đầu tiên
+
+Migration V23 chỉ lưu mã băm của **một** liên kết tạo quản trị, dùng một lần, hết hạn sau 21 ngày kể từ lần triển khai đầu. Bản gốc được đưa
+riêng cho chủ dự án, không nằm trong repo. Mở liên kết, đặt tên đăng nhập và mật khẩu. Các quản trị viên sau tạo trong Quản trị > Tài khoản.
+
+## 12. Chiến dịch hằng tuần
+
+- Quản trị > **Chiến dịch**: mỗi tuần một bài, tối đa 40 câu, tự mở theo ngày. Tuần 0 là tuần chạy thử. Nút **Nhập từ tệp** nhận tệp JSON nhiều tuần;
+  mọi tuần nhập vào đều là bản nháp, chỉ hiện khi bấm đăng.
+- **Hai người kiểm tra đáp án trước khi đăng.** Repo đang công khai: không đưa tệp câu hỏi, giọng đọc hay logo trường vào git.
+- Bài làm ẩn danh, bảng trường chỉ đếm số bạn. Phiếu giữ chỗ tự xóa sau 270 ngày; học sinh tự xóa được trên trang vé.
+- Liên kết trong tiểu sử TikTok: `https://iceenglish.vn/?nguon=tiktok`.
+
+## 13. Trợ lý AI
+
+Chạy bằng Cloudflare Workers AI, 10.000 neuron miễn phí mỗi ngày, làm mới lúc 7:00 sáng giờ Việt Nam. Hết lượt hoặc AI lỗi thì website dùng câu trả lời
+soạn sẵn, không phát sinh tiền ở gói Workers Free.
+
+Phạm vi được kiểm soát ở `worker/knowledge.js` và `worker/ai.js` của frontend:
+
+1. Mỗi câu hỏi được phân loại trước. Chỉ câu về tiếng Anh, việc học hoặc ICE mới tới bước trả lời; câu ngoài lề nhận một lời từ chối cố định.
+2. Không phân loại được thì không trả lời bằng AI.
+3. Mô hình trả lời còn có dấu hiệu tự báo ngoài lề, gặp dấu này website thay toàn bộ bằng lời từ chối.
+4. AI chỉ biết thông tin ICE có trong `worker/knowledge.js` và Cài đặt website, không được tự nêu ưu đãi hay cam kết điểm.
+
+Đổi học phí, lịch học thì sửa trong Cài đặt website và `src/config/site.js`, chạy lại kiểm thử `worker/worker.test.js`.
+
 ## Khi nào nâng cấp
 
 Database trên 700 MB; Neon dùng quá 80% giờ hoặc băng thông tháng; thường xuyên trên 100 học sinh cùng lúc; hoặc bắt đầu

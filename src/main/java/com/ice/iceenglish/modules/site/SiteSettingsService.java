@@ -56,13 +56,14 @@ public class SiteSettingsService {
     public SiteSettingsService(SiteSettingsRepository repository, ObjectMapper mapper, CacheRegistry cacheRegistry,
             Mailer mailer, Clock serverClock,
             @Value("${app.lead.telegram-bot-token:}") String telegramToken,
+            @Value("${app.lead.telegram-chat-id:}") String telegramChat,
             @Value("${app.payment.sepay-api-key:}") String sepayKey) {
         this.repository = repository;
         this.mapper = mapper;
         this.cacheRegistry = cacheRegistry;
         this.mailer = mailer;
         this.serverClock = serverClock;
-        this.telegram = !telegramToken.isBlank();
+        this.telegram = !telegramToken.isBlank() && !telegramChat.isBlank();
         this.autoPayment = !sepayKey.isBlank();
         this.cache = cacheRegistry.create(1);
     }
