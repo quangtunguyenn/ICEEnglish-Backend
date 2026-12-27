@@ -23,17 +23,21 @@ import java.util.function.Supplier;
 public class LoginProtection {
 
     private final Semaphore hashingSlots;
+    /** Đang băm cộng đang chờ. Hết chỗ thì từ chối ngay, để không chiếm hết luồng Tomcat của cả trang. */
+    private final Semaphore admitted;
     private final long hashingWaitSeconds;
     private final int maxFailures;
     private final Cache<String, AtomicInteger> failures;
 
     public LoginProtection(
             @Value("${app.security.login.max-concurrent-hashing:0}") int maxConcurrentHashing,
-            @Value("${app.security.login.hashing-wait-seconds:60}") long hashingWaitSeconds,
+            @Value("${app.security.login.hashing-wait-seconds:5}") long hashingWaitSeconds,
+            @Value("${app.security.login.max-waiting:10}") int maxWaiting,
             @Value("${app.security.login.max-failures:10}") int maxFailures,
             @Value("${app.security.login.lock-seconds:300}") long lockSeconds) {
         int slots = maxConcurrentHashing > 0 ? maxConcurrentHashing : Runtime.getRuntime().availableProcessors();
         this.hashingSlots = new Semaphore(slots, true);
+        this.admitted = new Semaphore(slots + maxWaiting);
         this.hashingWaitSeconds = hashingWaitSeconds;
         this.maxFailures = maxFailures;
         this.failures = Caffeine.newBuilder()
@@ -51,7 +55,7 @@ public class LoginProtection {
         }
     }
 
-    /** Chạy phép so khớp mật khẩu trong giới hạn song song; quá thời gian chờ thì trả 503 thay vì treo lâu. */
+    /** Chạy phép so khớp mật khẩu trong giới hạn song song; đông quá hoặc chờ quá lâu thì trả 503 thay vì treo. */
     public boolean verify(BooleanSupplier passwordMatches) {
         return withHashingSlot(passwordMatches::getAsBoolean);
     }
@@ -62,21 +66,29 @@ public class LoginProtection {
     }
 
     private <T> T withHashingSlot(Supplier<T> work) {
-        boolean acquired;
+        if (!admitted.tryAcquire()) {
+            throw busy();
+        }
         try {
-            acquired = hashingSlots.tryAcquire(hashingWaitSeconds, TimeUnit.SECONDS);
+            if (!hashingSlots.tryAcquire(hashingWaitSeconds, TimeUnit.SECONDS)) {
+                throw busy();
+            }
+            try {
+                return work.get();
+            } finally {
+                hashingSlots.release();
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Hệ thống đang bận, vui lòng thử lại.");
-        }
-        if (!acquired) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Hệ thống đang bận, vui lòng thử lại.");
-        }
-        try {
-            return work.get();
+            throw busy();
         } finally {
-            hashingSlots.release();
+            admitted.release();
         }
+    }
+
+    private static ResponseStatusException busy() {
+        return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                "Đang có nhiều bạn vào cùng lúc, bạn đợi vài giây rồi thử lại nhé.");
     }
 
     public void recordFailure(String username) {

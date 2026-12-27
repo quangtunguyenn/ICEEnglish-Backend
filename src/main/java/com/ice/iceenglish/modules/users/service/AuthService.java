@@ -83,13 +83,14 @@ public class AuthService {
 
     /** Nhận tên đăng nhập, email hoặc số điện thoại, không bắt gõ đúng chữ hoa chữ thường. */
     private Optional<User> findForLogin(String typed) {
+        String lower = typed.toLowerCase(Locale.ROOT);
+        if (lower.contains("@")) {
+            // Email đi trước: tài khoản cũ có thể đang dùng email của người khác làm tên đăng nhập.
+            return userRepository.findByEmail(lower).or(() -> userRepository.findByUsername(typed));
+        }
         Optional<User> exact = userRepository.findByUsername(typed);
         if (exact.isPresent()) {
             return exact;
-        }
-        String lower = typed.toLowerCase(Locale.ROOT);
-        if (lower.contains("@")) {
-            return userRepository.findByEmail(lower);
         }
         String phone = AccountRules.phoneOrNull(typed);
         String candidate = phone == null ? lower : phone;
@@ -101,8 +102,7 @@ public class AuthService {
                 .orElseThrow(() -> new IllegalStateException("Không tìm thấy tài khoản đăng nhập."));
         LocalDateTime now = LocalDateTime.now(ServerTime.CLOCK);
         if (user.getLastSeenAt() == null || user.getLastSeenAt().isBefore(now.minus(SEEN_INTERVAL))) {
-            user.setLastSeenAt(now);
-            userRepository.save(user);
+            userRepository.touch(user.getId(), now);
         }
         return UserProfileResponse.builder()
                 .id(user.getId())

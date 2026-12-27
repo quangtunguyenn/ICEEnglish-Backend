@@ -33,7 +33,8 @@ public class AccountLinks {
     @Transactional
     public String issue(Purpose purpose, UUID userId, String email, Duration validFor) {
         LocalDateTime now = now();
-        // Đường dẫn kích hoạt được giữ song song: một cái gửi email, một cái hiện trên trang ghi danh.
+        // Đường dẫn kích hoạt được giữ song song: một cái gửi email (có ghi địa chỉ), một cái hiện trên trang ghi danh
+        // hoặc đưa cho quản trị viên (không ghi địa chỉ, vì mở nó không chứng minh được ai là chủ hộp thư).
         if (purpose != Purpose.ACTIVATE) {
             repository.retire(userId, purpose, now);
         }

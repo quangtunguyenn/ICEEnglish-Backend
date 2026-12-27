@@ -36,6 +36,14 @@ public class StudyService {
     private final JdbcTemplate jdbc;
     private final Clock serverClock;
 
+    /**
+     * Biểu thức SQL trả về đúng object JSON đó, hoặc object rỗng khi nó thiếu hay mang kiểu khác. Trình duyệt gửi gì thì
+     * máy chủ cất nấy, nên mọi câu lệnh đọc sâu bên trong đều phải đi qua đây.
+     */
+    public static String jsonObject(String expression) {
+        return "(CASE WHEN jsonb_typeof(" + expression + ") = 'object' THEN " + expression + " ELSE '{}' END)";
+    }
+
     /** Ghép thẳng chuỗi JSON từ database, không cần dựng lại đối tượng trong bộ nhớ. */
     @Transactional(readOnly = true)
     public String all(String username) {
@@ -107,16 +115,18 @@ public class StudyService {
                     'name', regexp_replace(trim(COALESCE(u.full_name, '')), '^.*\\s', ''),
                     'student', u.role = 'STUDENT',
                     'updatedAt', to_char(p.updated_at, 'YYYY-MM-DD"T"HH24:MI:SS'),
-                    'history', COALESCE(p.data -> 'history', '{}'),
-                    'days', COALESCE(p.data -> 'days', '{}'),
+                    'history', %s,
+                    'days', %s,
                     'goal', p.data -> 'goal',
-                    'words', (SELECT count(*) FROM jsonb_each(COALESCE(w.data -> 'items', '{}')) item
+                    'words', (SELECT count(*) FROM jsonb_each(%s) item
                               WHERE item.value -> 'del' IS NULL)
                 )::text
                 FROM users u
                 LEFT JOIN study_docs p ON p.user_id = u.id AND p.kind = 'progress'
                 LEFT JOIN study_docs w ON w.user_id = u.id AND w.kind = 'words'
-                WHERE u.report_token = ? AND u.is_active""", String.class, token).stream().findFirst()
+                WHERE u.report_token = ? AND u.is_active""".formatted(
+                        jsonObject("p.data -> 'history'"), jsonObject("p.data -> 'days'"), jsonObject("w.data -> 'items'")),
+                String.class, token).stream().findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "Báo cáo này đã đóng hoặc đường dẫn chưa đúng."));
     }

@@ -2,13 +2,16 @@ package com.ice.iceenglish.modules.account;
 
 import com.ice.iceenglish.core.mail.Mail;
 import com.ice.iceenglish.core.mail.Mailer;
+import com.ice.iceenglish.core.security.UserRoleCache;
 import com.ice.iceenglish.core.text.SearchText;
 import com.ice.iceenglish.modules.account.AccountDtos.AccountRow;
 import com.ice.iceenglish.modules.account.AccountDtos.InviteRequest;
 import com.ice.iceenglish.modules.account.AccountDtos.IssuedLink;
 import com.ice.iceenglish.modules.account.AccountLink.Purpose;
+import com.ice.iceenglish.modules.study.StudyService;
 import com.ice.iceenglish.modules.users.entity.User;
 import com.ice.iceenglish.modules.users.repository.UserRepository;
+import com.ice.iceenglish.modules.users.service.StudentManagementService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -17,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.sql.Timestamp;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -35,7 +39,36 @@ public class AccountAdminService {
     private static final Set<String> INVITABLE = Set.of("STUDENT", "TEACHER");
     private static final Set<String> LEARNERS = Set.of("STUDENT", "MEMBER");
 
+    /** Khóa chung cho việc cấp số báo danh, để hai học viên nhận học phí cùng lúc không trùng số. */
+    private static final long CANDIDATE_NUMBER_LOCK = 20_270_625L;
+    /** Bỏ dấu và viết thường ngay trong database, khớp với {@link SearchText#normalize}. */
+    private static final String SEARCHABLE = "replace(lower(regexp_replace(normalize("
+            + "replace(concat_ws(' ', full_name, email, phone, username), 'Đ', 'đ'), NFD), '[\\u0300-\\u036f]', '', 'g')), 'đ', 'd')";
+    private static final String LIST_SQL = """
+            SELECT u.id, u.role, u.full_name, u.username, u.email, u.email_verified, u.phone, u.is_active,
+                   u.password_hash IS NOT NULL OR u.google_sub IS NOT NULL AS activated,
+                   u.created_at, u.last_seen_at, h.exam_count, h.best_score, h.last_score,
+                   CASE WHEN jsonb_typeof(p.data #> '{goal,target}') = 'number'
+                        THEN (p.data #>> '{goal,target}')::numeric END AS target_score,
+                   (SELECT count(*) FROM jsonb_each(%s) item
+                    WHERE item.value -> 'del' IS NULL) AS saved_words
+            FROM (SELECT * FROM users WHERE role = ? AND strpos(%s, ?) > 0
+                  ORDER BY COALESCE(last_seen_at, created_at) DESC LIMIT 1000) u
+            LEFT JOIN study_docs p ON p.user_id = u.id AND p.kind = 'progress'
+            LEFT JOIN study_docs w ON w.user_id = u.id AND w.kind = 'words'
+            LEFT JOIN LATERAL (
+                SELECT count(*) AS exam_count, max(score) AS best_score,
+                       (array_agg(score ORDER BY at DESC NULLS LAST) FILTER (WHERE score IS NOT NULL))[1] AS last_score
+                FROM (SELECT CASE WHEN jsonb_typeof(e.value -> 'score') = 'number' THEN (e.value ->> 'score')::numeric END AS score,
+                             CASE WHEN jsonb_typeof(e.value -> 'at') = 'number' THEN (e.value ->> 'at')::numeric END AS at
+                      FROM jsonb_each(%s) e) attempt
+            ) h ON true
+            ORDER BY COALESCE(u.last_seen_at, u.created_at) DESC""".formatted(
+            StudyService.jsonObject("w.data -> 'items'"), SEARCHABLE, StudyService.jsonObject("p.data -> 'history'"));
+
     private final UserRepository users;
+    private final StudentManagementService students;
+    private final UserRoleCache roles;
     private final AccountLinks links;
     private final AccountService accounts;
     private final Mailer mailer;
@@ -44,25 +77,7 @@ public class AccountAdminService {
 
     @Transactional(readOnly = true)
     public List<AccountRow> list(String role, String keyword) {
-        String normalized = SearchText.normalize(keyword);
-        return jdbc.query("""
-                SELECT u.id, u.role, u.full_name, u.username, u.email, u.email_verified, u.phone, u.is_active,
-                       u.password_hash IS NOT NULL OR u.google_sub IS NOT NULL AS activated,
-                       u.created_at, u.last_seen_at, h.exam_count, h.best_score, h.last_score,
-                       (p.data #>> '{goal,target}')::numeric AS target_score,
-                       (SELECT count(*) FROM jsonb_each(COALESCE(w.data -> 'items', '{}')) item
-                        WHERE item.value -> 'del' IS NULL) AS saved_words
-                FROM users u
-                LEFT JOIN study_docs p ON p.user_id = u.id AND p.kind = 'progress'
-                LEFT JOIN study_docs w ON w.user_id = u.id AND w.kind = 'words'
-                LEFT JOIN LATERAL (
-                    SELECT count(*) AS exam_count, max((e.value ->> 'score')::numeric) AS best_score,
-                           (array_agg((e.value ->> 'score')::numeric ORDER BY (e.value ->> 'at')::numeric DESC))[1] AS last_score
-                    FROM jsonb_each(COALESCE(p.data -> 'history', '{}')) e
-                ) h ON true
-                WHERE u.role = ?
-                ORDER BY COALESCE(u.last_seen_at, u.created_at) DESC
-                LIMIT 1000""",
+        return jdbc.query(LIST_SQL,
                 (row, index) -> new AccountRow(row.getObject("id", UUID.class), row.getString("role"),
                         row.getString("full_name"), row.getString("username"), row.getString("email"),
                         row.getBoolean("email_verified"), row.getString("phone"), row.getBoolean("is_active"),
@@ -70,10 +85,7 @@ public class AccountAdminService {
                         time(row.getTimestamp("last_seen_at")), row.getInt("exam_count"),
                         number(row.getBigDecimal("best_score")), number(row.getBigDecimal("last_score")),
                         number(row.getBigDecimal("target_score")), row.getInt("saved_words")),
-                normalizeRole(role)).stream()
-                .filter(row -> normalized.isEmpty() || SearchText.normalize(
-                        row.fullName() + " " + row.email() + " " + row.phone() + " " + row.username()).contains(normalized))
-                .toList();
+                normalizeRole(role), SearchText.normalize(keyword));
     }
 
     /** Tạo học viên hoặc giáo viên chưa có mật khẩu, trả về đường dẫn để gửi cho họ tự đặt. */
@@ -117,8 +129,10 @@ public class AccountAdminService {
         }
         if ("STUDENT".equals(target)) {
             makeStudent(user);
+            askToVerifyEmail(user);
         } else {
             user.setRole(target);
+            roles.evictAfterCommit(user.getUsername());
         }
     }
 
@@ -128,12 +142,27 @@ public class AccountAdminService {
         if (!"MEMBER".equals(user.getRole())) {
             throw AccountRules.badRequest("Ở đây chỉ xóa được tài khoản miễn phí.");
         }
-        users.delete(user);
+        students.deleteWithWork(user);
     }
 
-    /** Học viên mới có ngay số báo danh và mật khẩu phòng thi để thi thử, không phải chờ nhập tay. */
+    /** Học viên chỉ lấy lại được mật khẩu qua email đã xác nhận, nên nhắc xác nhận ngay khi lên học viên. */
+    public void askToVerifyEmail(User user) {
+        accounts.askToVerifyEmail(user);
+    }
+
+    public boolean isLearner(User user) {
+        return LEARNERS.contains(user.getRole());
+    }
+
+    /**
+     * Học viên mới có ngay số báo danh và mật khẩu phòng thi để thi thử, không phải chờ nhập tay. Gọi trong transaction.
+     */
     public void makeStudent(User user) {
+        if (!isLearner(user)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Đây là tài khoản giáo viên hoặc quản trị, không chuyển thành học viên.");
+        }
         user.setRole("STUDENT");
+        roles.evictAfterCommit(user.getUsername());
         if (user.getStudentIrn() == null || user.getStudentIrn().isBlank()) {
             user.setStudentIrn(nextCandidateNumber());
         }
@@ -143,20 +172,24 @@ public class AccountAdminService {
     }
 
     public User newAccount(String role, String fullName, String phone, String email) {
-        String username;
-        do {
-            username = "ice-" + UUID.randomUUID().toString().substring(0, 13);
-        } while (users.existsByUsername(username));
-        User user = User.builder().username(username).role(role).fullName(fullName).phone(phone).email(email).build();
+        User user = User.builder().username(accounts.freeUsername()).role(role).fullName(fullName).phone(phone).email(email).build();
         if ("STUDENT".equals(role)) {
             makeStudent(user);
         }
         return user;
     }
 
+    /** Đường dẫn hiện trên trang hoặc để quản trị viên chuyển tay: mở nó không chứng minh được ai là chủ email. */
+    public IssuedLink activationLink(User user) {
+        String token = links.issue(Purpose.ACTIVATE, user.getId(), null, AccountService.INVITE_VALID);
+        return new IssuedLink(user.getId(), Purpose.ACTIVATE.name(), token,
+                LocalDateTime.now(serverClock).plus(AccountService.INVITE_VALID));
+    }
+
+    /** Gửi thư kích hoạt với một đường dẫn riêng, rồi trả về đường dẫn khác cho quản trị viên. */
     public IssuedLink issueActivation(User user) {
-        String token = links.issue(Purpose.ACTIVATE, user.getId(), user.getEmail(), AccountService.INVITE_VALID);
-        if (user.getEmail() != null) {
+        if (user.getEmail() != null && mailer.isEnabled()) {
+            String token = links.issue(Purpose.ACTIVATE, user.getId(), user.getEmail(), AccountService.INVITE_VALID);
             boolean teacher = "TEACHER".equals(user.getRole());
             mailer.send(user.getEmail(), Mail.about(teacher ? "Tài khoản giảng viên ICE English" : "Tài khoản học viên ICE English")
                     .title("Chào " + user.getFullName() + "!")
@@ -167,12 +200,12 @@ public class AccountAdminService {
                     .button("Kích hoạt tài khoản", accounts.linkUrl(token))
                     .small("Đường dẫn dùng được một lần, trong 30 ngày.").build(), Mailer.Priority.ESSENTIAL);
         }
-        return new IssuedLink(user.getId(), Purpose.ACTIVATE.name(), token,
-                LocalDateTime.now(serverClock).plus(AccountService.INVITE_VALID));
+        return activationLink(user);
     }
 
     /** Ví dụ ICE2027001, tính theo năm thi của khóa đang học. */
     private String nextCandidateNumber() {
+        jdbc.query("SELECT pg_advisory_xact_lock(?)", row -> { }, CANDIDATE_NUMBER_LOCK);
         LocalDate today = LocalDate.now(serverClock);
         String prefix = "ICE" + (today.getMonthValue() > 6 ? today.getYear() + 1 : today.getYear());
         long number = users.countByStudentIrnStartingWith(prefix) + 1;
@@ -196,7 +229,8 @@ public class AccountAdminService {
         return value == null ? null : value.toLocalDateTime();
     }
 
-    private static Double number(java.math.BigDecimal value) {
-        return value == null ? null : value.doubleValue();
+    /** Điểm ngoài thang 10 là dữ liệu hỏng, bỏ qua. */
+    private static Double number(BigDecimal value) {
+        return value == null || value.signum() < 0 || value.compareTo(BigDecimal.TEN) > 0 ? null : value.doubleValue();
     }
 }

@@ -25,9 +25,18 @@ import java.util.Map;
 @Component
 public class Mailer {
 
-    /** Thư quan trọng (mật khẩu, kích hoạt) được dùng hết hạn mức; thư nhắc chỉ được dùng một phần. */
+    /**
+     * Mật khẩu và kích hoạt được dùng hết hạn mức. Thư mà người lạ có thể khiến máy chủ gửi hàng loạt (chào mừng,
+     * xác nhận email, giữ chỗ) chừa lại một phần tư; thư nhắc chỉ được dùng 60%.
+     */
     public enum Priority {
-        ESSENTIAL, REMINDER
+        ESSENTIAL(100), NORMAL(75), REMINDER(60);
+
+        private final int percent;
+
+        Priority(int percent) {
+            this.percent = percent;
+        }
     }
 
     private static final URI ENDPOINT = URI.create("https://api.resend.com/emails");
@@ -107,9 +116,9 @@ public class Mailer {
             day = today;
             sentToday = 0;
         }
-        int limit = priority == Priority.ESSENTIAL ? dailyLimit : dailyLimit * 6 / 10;
+        int limit = dailyLimit * priority.percent / 100;
         if (sentToday >= limit) {
-            log.warn("Đã hết hạn mức {} email trong ngày.", limit);
+            log.warn("Đã hết hạn mức {} email loại {} trong ngày.", limit, priority);
             return false;
         }
         sentToday++;

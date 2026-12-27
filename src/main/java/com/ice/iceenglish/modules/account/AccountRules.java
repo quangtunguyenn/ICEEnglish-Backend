@@ -17,7 +17,8 @@ public final class AccountRules {
     private static final int MAX_PASSWORD_BYTES = 72;
     private static final Pattern NAME = Pattern.compile("[\\p{L}\\p{M}]+(?:[ .'’-]+[\\p{L}\\p{M}]+)*\\.?");
     private static final Pattern EMAIL = Pattern.compile("[a-z0-9._%+-]{1,64}@[a-z0-9-]+(?:\\.[a-z0-9-]+)+");
-    private static final Pattern USERNAME = Pattern.compile("[a-z0-9][a-z0-9._@+-]{2,49}");
+    /** Không cho dấu @, để không ai lấy email của người khác làm tên đăng nhập. */
+    private static final Pattern USERNAME = Pattern.compile("[a-z0-9][a-z0-9._+-]{2,49}");
     private static final Pattern PHONE = Pattern.compile("0\\d{9}");
 
     private AccountRules() {
@@ -31,7 +32,6 @@ public final class AccountRules {
         return name;
     }
 
-    /** Email cũng là tên đăng nhập của tài khoản miễn phí nên giới hạn 100 ký tự như cột username. */
     public static String email(String raw) {
         String email = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
         if (email.length() > 100 || !EMAIL.matcher(email).matches()) {
@@ -47,7 +47,7 @@ public final class AccountRules {
     public static String username(String raw) {
         String username = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
         if (!USERNAME.matcher(username).matches()) {
-            throw badRequest("Tên đăng nhập dài 3 đến 50 ký tự, chỉ gồm chữ không dấu, số và các dấu . _ - @.");
+            throw badRequest("Tên đăng nhập dài 3 đến 50 ký tự, chỉ gồm chữ không dấu, số và các dấu . _ -");
         }
         return username;
     }

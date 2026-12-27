@@ -16,6 +16,7 @@ import com.ice.iceenglish.modules.site.SiteSettingsService;
 import com.ice.iceenglish.modules.users.entity.User;
 import com.ice.iceenglish.modules.users.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Limit;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,12 +27,15 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 @Service
 public class EnrollmentService {
@@ -40,7 +44,11 @@ public class EnrollmentService {
     /** Bỏ các chữ dễ nhầm khi gõ tay: 0/O, 1/I/L. */
     private static final String CODE_LETTERS = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
     private static final int CODE_LENGTH = 6;
-    private static final Pattern CODE = Pattern.compile(CODE_PREFIX + "[" + CODE_LETTERS + "]{" + CODE_LENGTH + "}");
+    /** Nhìn trước nên tìm được cả những chỗ khớp chồng lên nhau. */
+    private static final Pattern CODE = Pattern.compile("(?=(" + CODE_PREFIX + "[" + CODE_LETTERS + "]{" + CODE_LENGTH + "}))");
+    private static final List<Status> OPEN = List.of(Status.PENDING, Status.CLAIMED);
+    private static final List<Status> CLOSED = List.of(Status.PAID, Status.CANCELLED);
+    private static final int MAX_OPEN_LISTED = 1_000;
     private static final Duration REUSE_WINDOW = Duration.ofDays(7);
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -76,18 +84,24 @@ public class EnrollmentService {
         String fullName = AccountRules.fullName(input.fullName());
         String phone = AccountRules.phone(input.phone());
         String email = AccountRules.emailOrNull(input.email());
+        LocalDateTime now = now();
+        // Bấm lại hoặc quay lại sau vài ngày vẫn giữ đúng mã chuyển khoản cũ, nhưng chỉ với đơn của chính tài khoản
+        // đang đăng nhập: họ tên và số điện thoại thì bạn cùng lớp cũng biết. Khóa đơn trước rồi mới đọc tài khoản,
+        // để nếu học phí vừa được xác nhận thì thấy ngay vai trò học viên.
+        List<Enrollment> open = username == null ? List.of()
+                : repository.findOpenLocked(username, OPEN, now.minus(REUSE_WINDOW));
         User user = username == null ? null : users.findByUsername(username).orElse(null);
         if (user != null && "STUDENT".equals(user.getRole())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Tài khoản này đã là học viên ICE Masterclass rồi.");
         }
-        LocalDateTime now = now();
-        // Bấm lại hoặc quay lại sau vài ngày vẫn giữ đúng mã chuyển khoản cũ.
-        Optional<Enrollment> open = repository
-                .findFirstByPhoneAndFullNameIgnoreCaseAndStatusInAndCreatedAtAfterOrderByCreatedAtDesc(
-                        phone, fullName, List.of(Status.PENDING, Status.CLAIMED), now.minus(REUSE_WINDOW));
-        boolean isNew = open.isEmpty();
-        Enrollment enrollment = open.orElseGet(() -> Enrollment.builder().code(newCode()).amount(price)
-                .status(Status.PENDING).createdAt(now).build());
+        if (user != null && !"MEMBER".equals(user.getRole())) {
+            // Giáo viên, quản trị viên ghi danh hộ: không gắn đơn vào tài khoản của họ.
+            user = null;
+        }
+        boolean isNew = user == null || open.isEmpty();
+        Enrollment enrollment = isNew
+                ? Enrollment.builder().code(newCode()).amount(price).status(Status.PENDING).createdAt(now).build()
+                : open.get(0);
         enrollment.setFullName(fullName);
         enrollment.setPhone(phone);
         enrollment.setEmail(email != null ? email : user == null ? enrollment.getEmail() : user.getEmail());
@@ -132,12 +146,17 @@ public class EnrollmentService {
         }
         User user = users.findById(enrollment.getUserId()).filter(EnrollmentService::notActivated).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.CONFLICT, "Tài khoản đã kích hoạt rồi, bạn đăng nhập nhé."));
-        return accounts.issueActivation(user);
+        return accounts.activationLink(user);
     }
 
+    /** Mọi đơn còn mở (báo đã chuyển khoản đứng đầu) và 300 đơn đã xong gần nhất. */
     @Transactional(readOnly = true)
     public List<Row> list() {
-        return repository.findTop300ByOrderByCreatedAtDesc().stream().map(Row::from).toList();
+        return Stream.concat(repository.findOldest(OPEN, Limit.of(MAX_OPEN_LISTED)).stream(),
+                        repository.findTop300ByStatusInOrderByCreatedAtDesc(CLOSED).stream())
+                .sorted(Comparator.comparing((Enrollment e) -> e.getStatus() != Status.CLAIMED)
+                        .thenComparing(Enrollment::getCreatedAt, Comparator.reverseOrder()))
+                .map(Row::from).toList();
     }
 
     /** Ghi nhận học phí và mở tài khoản học viên. Gọi lại nhiều lần cũng chỉ mở một tài khoản. */
@@ -146,7 +165,8 @@ public class EnrollmentService {
         Enrollment enrollment = repository.findLocked(id).orElseThrow(EnrollmentService::notFound);
         User user = enrollment.getUserId() == null ? null : users.findByIdForUpdate(enrollment.getUserId()).orElse(null);
         if (enrollment.getStatus() != Status.PAID) {
-            if (user == null) {
+            // Đơn cũ lỡ gắn vào tài khoản giáo viên hay quản trị thì mở tài khoản học viên riêng, không đổi vai trò của họ.
+            if (user == null || !accounts.isLearner(user)) {
                 String email = enrollment.getEmail() != null && !users.existsByEmail(enrollment.getEmail())
                         ? enrollment.getEmail() : null;
                 user = users.save(accounts.newAccount("STUDENT", enrollment.getFullName(), enrollment.getPhone(), email));
@@ -168,6 +188,7 @@ public class EnrollmentService {
                         .paragraph("ICE đã nhận học phí. Tài khoản của bạn vừa được mở toàn bộ đề, từ vựng và bài đọc, "
                                 + "đăng nhập như bình thường là thấy.")
                         .button("Vào góc học tập", siteUrl).build(), Mailer.Priority.ESSENTIAL);
+                accounts.askToVerifyEmail(user);
             }
         }
         return new Confirmation(Row.from(enrollment), user != null && notActivated(user) ? accounts.issueActivation(user) : null);
@@ -185,18 +206,21 @@ public class EnrollmentService {
 
     /**
      * Ngân hàng báo có tiền vào (qua SePay). Khớp mã và đủ tiền thì tự mở tài khoản; thiếu tiền hoặc không thấy mã
-     * thì báo người phụ trách xem lại. Cùng một giao dịch gửi tới nhiều lần chỉ xử lý một lần.
+     * thì báo người phụ trách xem lại. Cùng một giao dịch gửi tới nhiều lần chỉ xử lý một lần: khóa đơn trước, sau đó
+     * mới xem giao dịch này đã ghi nhận chưa.
      */
     @Transactional
     public void bankTransfer(String reference, String content, long amount) {
+        Enrollment enrollment = findCodes(content).stream()
+                .flatMap(code -> repository.findByCodeLocked(code).stream()).findFirst().orElse(null);
+        if (enrollment == null) {
+            notifier.message("Có giao dịch " + amount + "đ (mã " + reference + ") không khớp đơn ghi danh nào. "
+                    + "Bạn xem lại trên SePay, nếu là học phí thì tìm đơn rồi bấm Đã nhận tiền.");
+            return;
+        }
         if (repository.existsByPaymentRef(reference)) {
             return;
         }
-        Optional<Enrollment> match = findCode(content).flatMap(repository::findByCode);
-        if (match.isEmpty()) {
-            return;
-        }
-        Enrollment enrollment = match.get();
         if (amount >= enrollment.getAmount() && enrollment.getStatus() != Status.PAID) {
             confirm(enrollment.getId(), "Tự động", reference);
             notifier.message("Đã nhận học phí đơn " + enrollment.getCode() + " và mở tài khoản tự động.");
@@ -206,11 +230,18 @@ public class EnrollmentService {
         }
     }
 
-    /** Ngân hàng hay chèn khoảng trắng, dấu gạch hoặc chữ khác quanh nội dung chuyển khoản. */
-    static Optional<String> findCode(String content) {
+    /**
+     * Mọi chỗ trông giống mã ghi danh, theo thứ tự xuất hiện. Ngân hàng hay chèn khoảng trắng, dấu gạch hoặc chữ khác
+     * quanh nội dung, và "ICE Masterclass ICEK7M3QX" có tới hai chỗ giống mã.
+     */
+    static Set<String> findCodes(String content) {
         String compact = content == null ? "" : content.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "");
+        Set<String> codes = new LinkedHashSet<>();
         Matcher matcher = CODE.matcher(compact);
-        return matcher.find() ? Optional.of(matcher.group()) : Optional.empty();
+        while (matcher.find()) {
+            codes.add(matcher.group(1));
+        }
+        return codes;
     }
 
     private Receipt receipt(Enrollment e) {
@@ -236,7 +267,7 @@ public class EnrollmentService {
                             "Nội dung: " + enrollment.getCode()));
         }
         mailer.send(enrollment.getEmail(), mail.button("Xem đơn ghi danh", siteUrl + "/ghi-danh#" + enrollment.getId())
-                .small("Nếu bạn chưa đủ 18 tuổi, hãy cho ba mẹ xem trước khi chuyển khoản.").build(), Mailer.Priority.ESSENTIAL);
+                .small("Nếu bạn chưa đủ 18 tuổi, hãy cho ba mẹ xem trước khi chuyển khoản.").build(), Mailer.Priority.NORMAL);
     }
 
     private record SiteInfoBank(String name, String number, String owner) {

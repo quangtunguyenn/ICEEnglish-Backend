@@ -51,6 +51,12 @@ public class StudentManagementService {
     public void delete(UUID id) {
         User user = repository.findStudentByIdForUpdate(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy học sinh."));
+        deleteWithWork(user);
+    }
+
+    /** Xóa tài khoản cùng bài làm và từ yêu thích. Gọi trong transaction đã khóa tài khoản. */
+    public void deleteWithWork(User user) {
+        UUID id = user.getId();
         subDetails.deleteBySubmissionUserId(id);
         partTimeLogs.deleteBySubmissionUserId(id);
         submissions.deleteByUserId(id);

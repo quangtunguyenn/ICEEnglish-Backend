@@ -33,9 +33,12 @@ public class AccountController {
 
     // Cả lớp có thể cùng đăng ký qua một mạng wifi nên ngưỡng theo địa chỉ để rộng.
     private static final int SIGNUPS_PER_ADDRESS = 60;
+    /** Mọi địa chỉ cộng lại: mỗi lượt đăng ký tốn khoảng một giây CPU của máy chủ miễn phí. */
+    private static final int SIGNUPS_IN_TOTAL = 150;
     private static final int LINKS_PER_ADDRESS = 60;
     private static final int RESETS_PER_ADDRESS = 20;
     private static final int RESETS_PER_EMAIL = 3;
+    private static final int PASSWORD_CHANGES_PER_ACCOUNT = 10;
 
     private final AccountService service;
     private final RequestThrottle throttle;
@@ -44,6 +47,7 @@ public class AccountController {
     @ResponseStatus(HttpStatus.CREATED)
     public Session register(@RequestBody RegisterRequest request, HttpServletRequest http) {
         limit("signup:" + RequestThrottle.clientAddress(http), SIGNUPS_PER_ADDRESS);
+        limit("signup", SIGNUPS_IN_TOTAL);
         return service.register(request);
     }
 
@@ -97,6 +101,7 @@ public class AccountController {
 
     @PostMapping("/account/password")
     public Session changePassword(@RequestBody PasswordRequest request, Authentication authentication) {
+        limit("password:" + authentication.getName(), PASSWORD_CHANGES_PER_ACCOUNT);
         return service.changePassword(authentication.getName(), request.currentPassword(), request.newPassword());
     }
 

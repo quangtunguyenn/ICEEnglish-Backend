@@ -71,7 +71,7 @@ public class LeadNotifier {
         String to = site.current().info().notifyEmail();
         if (to != null) {
             mailer.send(to, Mail.about(text.split("[.,\\n]", 2)[0]).title("Có việc mới trên website")
-                    .paragraph(text).button("Mở trang quản trị", adminUrl).build(), Mailer.Priority.ESSENTIAL);
+                    .paragraph(text).button("Mở trang quản trị", adminUrl).build(), Mailer.Priority.NORMAL);
         }
     }
 

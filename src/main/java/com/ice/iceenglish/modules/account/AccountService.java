@@ -14,6 +14,7 @@ import com.ice.iceenglish.modules.site.SiteSettingsService;
 import com.ice.iceenglish.modules.users.entity.User;
 import com.ice.iceenglish.modules.users.repository.UserRepository;
 import com.ice.iceenglish.modules.users.service.LoginProtection;
+import com.ice.iceenglish.modules.users.service.StudentManagementService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -29,8 +30,8 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.UUID;
-import java.util.concurrent.ThreadLocalRandom;
 
 /** Tự đăng ký, đăng nhập Google, quên mật khẩu và tự quản lý tài khoản. */
 @Service
@@ -41,6 +42,7 @@ public class AccountService {
     private static final Duration VERIFY_VALID = Duration.ofDays(7);
 
     private final UserRepository users;
+    private final StudentManagementService students;
     private final PasswordEncoder passwordEncoder;
     private final LoginProtection loginProtection;
     private final JwtService jwtService;
@@ -55,13 +57,14 @@ public class AccountService {
     private final TransactionTemplate tx;
     private final String siteUrl;
 
-    public AccountService(UserRepository users, PasswordEncoder passwordEncoder, LoginProtection loginProtection,
-            JwtService jwtService, AccountLinks links, GoogleTokenVerifier google,
+    public AccountService(UserRepository users, StudentManagementService students, PasswordEncoder passwordEncoder,
+            LoginProtection loginProtection, JwtService jwtService, AccountLinks links, GoogleTokenVerifier google,
             UnsubscribeTokens unsubscribeTokens, SiteSettingsService site,
             Mailer mailer, LeadNotifier notifier, EventCounter events, Clock serverClock,
             PlatformTransactionManager transactions,
             @Value("${app.site-url:https://iceenglish.vn}") String siteUrl) {
         this.users = users;
+        this.students = students;
         this.passwordEncoder = passwordEncoder;
         this.loginProtection = loginProtection;
         this.jwtService = jwtService;
@@ -81,14 +84,14 @@ public class AccountService {
         String fullName = AccountRules.fullName(input.fullName());
         String email = AccountRules.email(input.email());
         AccountRules.password(input.password(), AccountRules.LEARNER_PASSWORD);
-        if (users.existsByEmail(email) || users.existsByUsername(email)) {
+        if (users.existsByEmail(email)) {
             throw emailTaken();
         }
         // Băm mật khẩu tốn CPU nên làm trước khi mở transaction, tránh giữ kết nối database.
         String hash = loginProtection.hash(() -> passwordEncoder.encode(input.password()));
         User user;
         try {
-            user = users.save(User.builder().username(email).email(email).passwordHash(hash).fullName(fullName)
+            user = users.save(User.builder().username(freeUsername()).email(email).passwordHash(hash).fullName(fullName)
                     .role("MEMBER").lastSeenAt(now()).build());
         } catch (DataIntegrityViolationException sameEmailJustRegistered) {
             throw emailTaken();
@@ -104,42 +107,59 @@ public class AccountService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Trang chưa bật đăng nhập bằng Google.");
         }
         GoogleTokenVerifier.Identity identity = google.verify(credential, clientId);
-        boolean[] created = { false };
-        User user = tx.execute(status -> {
-            User known = users.findByGoogleSub(identity.subject()).orElse(null);
-            if (known != null) {
-                return known;
-            }
-            User sameEmail = users.findByEmail(identity.email()).orElse(null);
-            if (sameEmail != null && !Boolean.TRUE.equals(sameEmail.getEmailVerified())
-                    && !"MEMBER".equals(sameEmail.getRole())) {
-                // Học viên gõ nhầm email của người khác: gỡ email đó ra chứ không trao tài khoản học viên cho họ.
-                sameEmail.setEmail(null);
-                users.saveAndFlush(sameEmail);
-                sameEmail = null;
-            }
-            if (sameEmail != null) {
-                if (!Boolean.TRUE.equals(sameEmail.getEmailVerified())) {
-                    // Người đặt mật khẩu trước đó chưa chứng minh là chủ email, nên mật khẩu ấy không còn dùng được.
-                    sameEmail.setPasswordHash(null);
-                    sameEmail.setSessionsValidFrom(nowSeconds());
-                    sameEmail.setEmailVerified(true);
-                }
-                sameEmail.setGoogleSub(identity.subject());
-                return users.save(sameEmail);
-            }
-            created[0] = true;
-            return users.save(User.builder().username(freeUsername(identity.email())).email(identity.email())
-                    .emailVerified(true).googleSub(identity.subject()).fullName(displayName(identity))
-                    .role("MEMBER").lastSeenAt(now()).build());
-        });
+        GoogleAccount account;
+        try {
+            account = tx.execute(status -> findOrCreate(identity));
+        } catch (DataIntegrityViolationException sameAccountJustCreated) {
+            // Bấm hai lần hoặc mở hai thẻ cùng lúc: lần sau tìm thấy tài khoản lần trước vừa tạo.
+            account = tx.execute(status -> findOrCreate(identity));
+        }
+        User user = account.user();
         if (!Boolean.TRUE.equals(user.getIsActive())) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Tài khoản đã bị vô hiệu hóa.");
         }
-        if (created[0]) {
+        if (account.created()) {
             events.count("signup");
         }
-        return session(user, created[0]);
+        return session(user, account.created());
+    }
+
+    private record GoogleAccount(User user, boolean created) {
+    }
+
+    private GoogleAccount findOrCreate(GoogleTokenVerifier.Identity identity) {
+        User known = users.findByGoogleSub(identity.subject()).orElse(null);
+        if (known != null) {
+            return new GoogleAccount(known, false);
+        }
+        User sameEmail = users.findByEmailForUpdate(identity.email()).orElse(null);
+        if (sameEmail != null && !Boolean.TRUE.equals(sameEmail.getEmailVerified())
+                && !"MEMBER".equals(sameEmail.getRole())) {
+            // Học viên gõ nhầm email của người khác: gỡ email đó ra chứ không trao tài khoản học viên cho họ.
+            sameEmail.setEmail(null);
+            users.saveAndFlush(sameEmail);
+            sameEmail = null;
+        }
+        if (sameEmail != null) {
+            if (!Boolean.TRUE.equals(sameEmail.getEmailVerified())) {
+                // Người đặt mật khẩu trước đó chưa chứng minh là chủ email, nên mật khẩu ấy không còn dùng được.
+                sameEmail.setPasswordHash(null);
+                sameEmail.setSessionsValidFrom(nowSeconds());
+                handToOwner(sameEmail);
+            }
+            sameEmail.setGoogleSub(identity.subject());
+            return new GoogleAccount(users.save(sameEmail), false);
+        }
+        return new GoogleAccount(users.save(User.builder().username(freeUsername()).email(identity.email())
+                .emailVerified(true).googleSub(identity.subject()).fullName(displayName(identity))
+                .role("MEMBER").lastSeenAt(now()).build()), true);
+    }
+
+    /** Chủ hộp thư vừa nhận tài khoản: người giữ nó trước đó không còn vào hay xem báo cáo được. */
+    private static void handToOwner(User user) {
+        user.setEmailVerified(true);
+        user.setGoogleSub(null);
+        user.setReportToken(null);
     }
 
     /** Luôn trả lời như nhau dù email có tài khoản hay không, để không ai dò được danh sách học sinh. */
@@ -149,7 +169,10 @@ public class AccountService {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Trang chưa gửi được email. Bạn gọi ICE để nhận đường dẫn đặt lại mật khẩu.");
         }
-        users.findByEmail(email).filter(user -> Boolean.TRUE.equals(user.getIsActive())).ifPresent(user -> {
+        // Học viên và nhân sự có thể gõ nhầm email của người khác, nên chỉ gửi khi họ đã xác nhận địa chỉ. Tài khoản
+        // miễn phí thì mở được thư này cũng là bằng chứng.
+        users.findByEmail(email).filter(user -> Boolean.TRUE.equals(user.getIsActive())
+                && ("MEMBER".equals(user.getRole()) || Boolean.TRUE.equals(user.getEmailVerified()))).ifPresent(user -> {
             String token = links.issue(Purpose.RESET, user.getId(), email, RESET_VALID);
             mailer.send(email, Mail.about("Đặt lại mật khẩu ICE English")
                     .title("Đặt lại mật khẩu")
@@ -198,8 +221,9 @@ public class AccountService {
                 }
                 user.setPasswordHash(hash);
                 user.setSessionsValidFrom(nowSeconds());
-                if (used.getEmail() != null && used.getEmail().equals(user.getEmail())) {
-                    user.setEmailVerified(true);
+                if (used.getEmail() != null && used.getEmail().equals(user.getEmail())
+                        && !Boolean.TRUE.equals(user.getEmailVerified())) {
+                    handToOwner(user);
                 }
                 User stored = users.saveAndFlush(user);
                 links.retireAll(stored.getId());
@@ -215,6 +239,9 @@ public class AccountService {
         }
         if (!Boolean.TRUE.equals(saved.getIsActive())) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Tài khoản đã bị vô hiệu hóa.");
+        }
+        if (link.getPurpose() == Purpose.ACTIVATE) {
+            askToVerifyEmail(saved);
         }
         return session(saved, link.getPurpose() != Purpose.RESET);
     }
@@ -258,7 +285,7 @@ public class AccountService {
         assertPassword(user, current);
         String hash = loginProtection.hash(() -> passwordEncoder.encode(next));
         User saved = tx.execute(status -> {
-            User locked = users.findByIdForUpdate(user.getId()).orElseThrow();
+            User locked = lockUnchanged(user);
             locked.setPasswordHash(hash);
             locked.setSessionsValidFrom(nowSeconds());
             links.retireAll(locked.getId());
@@ -272,19 +299,34 @@ public class AccountService {
         String email = AccountRules.email(rawEmail);
         User user = require(username);
         assertPassword(user, password);
-        if (!email.equals(user.getEmail())) {
-            if (users.existsByEmail(email)) {
-                throw emailTaken();
-            }
-            user.setEmail(email);
-            user.setEmailVerified(false);
-            try {
-                users.save(user);
-            } catch (DataIntegrityViolationException sameEmailJustUsed) {
-                throw emailTaken();
-            }
+        User saved;
+        try {
+            saved = tx.execute(status -> {
+                User locked = lockUnchanged(user);
+                if (!email.equals(locked.getEmail())) {
+                    if (users.existsByEmail(email)) {
+                        throw emailTaken();
+                    }
+                    locked.setEmail(email);
+                    locked.setEmailVerified(false);
+                }
+                return locked;
+            });
+        } catch (DataIntegrityViolationException sameEmailJustUsed) {
+            throw emailTaken();
         }
-        sendVerification(user, false);
+        sendVerification(saved, false);
+    }
+
+    /** Băm mật khẩu mất cả giây, nên sau đó phải đọc lại tài khoản và chắc rằng mật khẩu vừa kiểm tra vẫn còn dùng. */
+    private User lockUnchanged(User checked) {
+        User locked = users.findByIdForUpdate(checked.getId()).orElseThrow(() ->
+                new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Phiên đăng nhập không còn hợp lệ."));
+        if (!Objects.equals(locked.getPasswordHash(), checked.getPasswordHash())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Mật khẩu vừa được đổi ở nơi khác, bạn đăng nhập lại rồi thử nhé.");
+        }
+        return locked;
     }
 
     public void resendVerification(String username) {
@@ -295,6 +337,10 @@ public class AccountService {
         if (!mailer.isEnabled()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Trang chưa gửi được email, bạn thử lại sau nhé.");
         }
+        askToVerifyEmail(user);
+    }
+
+    void askToVerifyEmail(User user) {
         if (!Boolean.TRUE.equals(user.getEmailVerified())) {
             sendVerification(user, false);
         }
@@ -303,11 +349,11 @@ public class AccountService {
     /** Người dùng miễn phí tự xóa được mọi thứ. Học viên đã đóng học phí thì liên hệ ICE để tránh xóa nhầm. */
     @Transactional
     public void deleteOwn(String username) {
-        User user = require(username);
+        User user = users.findByUsernameForUpdate(username).orElseThrow(AccountService::sessionGone);
         if (!"MEMBER".equals(user.getRole())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Bạn gọi ICE để xóa tài khoản học viên nhé.");
         }
-        users.delete(user);
+        students.deleteWithWork(user);
     }
 
     private void sendVerification(User user, boolean welcome) {
@@ -324,7 +370,7 @@ public class AccountService {
                 : Mail.about("Xác nhận email ICE English").title("Xác nhận email của bạn")
                         .paragraph("Bấm nút dưới đây để xác nhận đây là email của bạn. Đường dẫn dùng được trong 7 ngày.");
         mailer.send(user.getEmail(), mail.button("Xác nhận email", url)
-                .small("Nếu bạn không tạo tài khoản ở ICE English, cứ bỏ qua thư này.").build(), Mailer.Priority.ESSENTIAL);
+                .small("Nếu bạn không tạo tài khoản ở ICE English, cứ bỏ qua thư này.").build(), Mailer.Priority.NORMAL);
     }
 
     String linkUrl(String token) {
@@ -350,8 +396,11 @@ public class AccountService {
     }
 
     private User require(String username) {
-        return users.findByUsername(username).orElseThrow(() ->
-                new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Phiên đăng nhập không còn hợp lệ."));
+        return users.findByUsername(username).orElseThrow(AccountService::sessionGone);
+    }
+
+    private static ResponseStatusException sessionGone() {
+        return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Phiên đăng nhập không còn hợp lệ.");
     }
 
     private static int minPassword(AccountLink link, User user) {
@@ -363,11 +412,12 @@ public class AccountService {
         return staff ? AccountRules.STAFF_PASSWORD : AccountRules.LEARNER_PASSWORD;
     }
 
-    private String freeUsername(String email) {
-        String username = email.length() <= 90 ? email : UUID.randomUUID().toString();
-        while (users.existsByUsername(username)) {
-            username = email.substring(0, Math.min(90, email.length())) + "-" + ThreadLocalRandom.current().nextInt(1000, 10000);
-        }
+    /** Tên đăng nhập máy tự đặt; tài khoản miễn phí đăng nhập bằng email nên không cần nhớ tên này. */
+    String freeUsername() {
+        String username;
+        do {
+            username = "ice-" + UUID.randomUUID().toString().substring(0, 13);
+        } while (users.existsByUsername(username));
         return username;
     }
 

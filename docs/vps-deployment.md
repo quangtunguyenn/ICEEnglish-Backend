@@ -18,9 +18,9 @@ trên VPS.
    Không mở cổng PostgreSQL hoặc backend.
 4. Sao lưu database nguồn, kiểm tra bản backup có thể restore và lên kế hoạch
    tạm dừng ghi dữ liệu trong lúc dump/import để không bỏ sót thay đổi mới.
-5. Xác định migration SQL còn thiếu trên đúng database. Ứng dụng chưa có
-   Flyway/Liquibase; profile `prod` dùng `ddl-auto=validate` và sẽ không tự tạo
-   schema hoặc chạy migration. Không chạy lại toàn bộ SQL một cách mù quáng.
+5. Chạy tay các migration còn thiếu tới hết V20 trên đúng database. Từ V21, Flyway
+   tự chạy khi backend khởi động với profile `prod`; `ddl-auto=validate` chỉ kiểm
+   tra bảng có khớp hay không. Không chạy lại toàn bộ SQL một cách mù quáng.
 6. Khi chuyển source từ Windows, sử dụng công cụ lưu và giải nén archive hỗ trợ
    tên file UTF-8. Frontend Docker build kiểm tra tên và nội dung ảnh vinh danh;
    không bỏ qua bước kiểm tra nếu tên file bị sai mã hóa trên Linux.
@@ -29,14 +29,16 @@ trên VPS.
 
 Từ thư mục gốc repository, Tạo `.env.production` dựa trên
 `env.production.example`. Đặt riêng `POSTGRES_ADMIN_PASSWORD` và `DB_PASSWORD`
-bằng mật khẩu ngẫu nhiên; ứng dụng dùng role ít quyền `iceenglish_app`, không
-dùng superuser `postgres`. Tạo `JWT_SECRET` ngẫu nhiên Base64 có ít nhất 32 byte
+bằng mật khẩu ngẫu nhiên; ứng dụng dùng role riêng `iceenglish_app`, không
+dùng superuser `postgres`. Role này là chủ các bảng trong schema `public` vì Flyway
+dùng chính nó để nâng cấp bảng. Tạo `JWT_SECRET` ngẫu nhiên Base64 có ít nhất 32 byte
 sau giải mã. Không commit file này.
 
 Chỉ chạy sau khi DNS đã phân giải đúng về VPS, firewall đã mở TCP `80`/`443`,
 database đã được restore và schema đã được kiểm tra. Sau khi restore dump vào
-database, chạy lại script cấp quyền để role ứng dụng có quyền trên các bảng và
-sequence đã được nhập:
+database, chạy lại script cấp quyền để role ứng dụng thành chủ các bảng đã được
+nhập; bỏ qua bước này thì Flyway báo `must be owner of table` và backend không
+khởi động được:
 
 ```sh
 docker compose --env-file .env.production -f compose.production.yaml exec -T db sh /docker-entrypoint-initdb.d/10-create-app-user.sh

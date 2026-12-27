@@ -32,7 +32,13 @@ Không gửi mật khẩu hoặc khóa bí mật qua chat, không commit chúng 
 4. Giữ backend không ngủ: Cloudflare > Workers > tạo Worker, dán `deploy/keepalive-worker.js`, thêm biến
    `BACKEND_URL` và cron `*/10 * * * *`. Chỉ chạy **một** service free trên Render: hạn mức 750 giờ/tháng vừa đủ cho một.
 
-Render free có 0,1 CPU nên mỗi lượt đăng nhập mất khoảng 1 giây và 30 em đăng nhập cùng lúc thì em cuối chờ khoảng 30 giây.
+5. Giới hạn số lượt gửi dựa vào địa chỉ người dùng, mặc định lấy phần tử đầu của `X-Forwarded-For` mà người gửi tự giả được.
+   Muốn chặt hơn thì tìm một header do chính proxy ghi đè (ví dụ `CF-Connecting-IP` khi đứng sau Cloudflare): gửi thử một request
+   tự điền sẵn header đó và chắc rằng máy chủ vẫn nhận địa chỉ thật, rồi đặt tên header vào biến `CLIENT_ADDRESS_HEADER`.
+   Chưa kiểm tra thì để nguyên.
+
+Render free có 0,1 CPU nên mỗi lượt đăng nhập mất khoảng 1 giây. Tối đa khoảng 10 em được chờ, mỗi em chờ nhiều nhất 5 giây;
+đông hơn thì trang báo thử lại sau vài giây, để những bạn đang làm bài không bị chậm theo.
 Render có thể khởi động lại bất cứ lúc nào; bài đang làm không mất nhưng web gián đoạn trong lúc đó.
 Chuyển sang Cloud Run khi thường xuyên có trên 20 em cùng lúc: làm mục 2b, đổi `VITE_API_BASE_URL`, build lại frontend.
 

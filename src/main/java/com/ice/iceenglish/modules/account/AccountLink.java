@@ -47,7 +47,10 @@ public class AccountLink {
     @Column(name = "user_id")
     private UUID userId;
 
-    /** Có giá trị khi đường dẫn được gửi qua email: mở được nghĩa là đúng chủ hộp thư. */
+    /**
+     * Chỉ có giá trị khi mã nằm trong thư gửi tới địa chỉ này và không hiện ở đâu khác: mở được nghĩa là đúng chủ hộp
+     * thư. Đường dẫn hiện trên trang hoặc đưa cho quản trị viên thì để trống.
+     */
     @Column(length = 254)
     private String email;
 

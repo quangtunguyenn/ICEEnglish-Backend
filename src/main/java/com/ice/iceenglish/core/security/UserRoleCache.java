@@ -4,6 +4,8 @@ import com.ice.iceenglish.modules.users.entity.User;
 import com.ice.iceenglish.modules.users.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -12,7 +14,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Cache ngắn hạn username -> role để filter JWT không phải truy vấn DB ở mọi request.
- * Kiểm tra trạng thái hoạt động trong DB ở mỗi request; thay đổi role có hiệu lực sau tối đa {@code ttl} giây.
+ * Kiểm tra trạng thái hoạt động trong DB ở mỗi request; đổi role thì gọi {@link #evictAfterCommit}, nếu không
+ * thay đổi chỉ có hiệu lực sau tối đa {@code ttl} giây.
  */
 @Component
 public class UserRoleCache {
@@ -30,6 +33,20 @@ public class UserRoleCache {
                          @Value("${app.security.role-cache-ttl-seconds:60}") long ttlSeconds) {
         this.userRepository = userRepository;
         this.ttlNanos = ttlSeconds * 1_000_000_000L;
+    }
+
+    /** Gọi khi đổi role: role mới có hiệu lực ngay khi transaction hiện tại ghi xong. */
+    public void evictAfterCommit(String username) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            cache.remove(username);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                cache.remove(username);
+            }
+        });
     }
 
     /**

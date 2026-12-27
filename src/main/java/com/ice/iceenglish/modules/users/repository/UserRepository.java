@@ -5,9 +5,11 @@ import com.ice.iceenglish.modules.users.entity.User;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.repository.query.Param;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -40,6 +42,16 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.id = :id")
     Optional<User> findByIdForUpdate(@Param("id") UUID id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.email = :email")
+    Optional<User> findByEmailForUpdate(@Param("email") String email);
+
+    /** Chỉ ghi đúng một cột, vì trang nào cũng tải hồ sơ và có thể trùng lúc tài khoản đang được sửa. */
+    @Transactional
+    @Modifying
+    @Query("update User u set u.lastSeenAt = :now where u.id = :id")
+    void touch(@Param("id") UUID id, @Param("now") LocalDateTime now);
 
     long countByRole(String role);
 

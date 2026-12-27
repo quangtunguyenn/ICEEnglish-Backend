@@ -13,7 +13,7 @@ vụ đọc được; không commit, không gửi secret qua chat:
 |---|---|
 | `SPRING_PROFILES_ACTIVE` | `prod` |
 | `DB_URL` | JDBC URL PostgreSQL production |
-| `DB_USERNAME`, `DB_PASSWORD` | Tài khoản database với quyền tối thiểu cần thiết |
+| `DB_USERNAME`, `DB_PASSWORD` | Tài khoản database riêng của ứng dụng, là chủ các bảng để Flyway nâng cấp được; không dùng superuser |
 | `JWT_SECRET` | Secret ngẫu nhiên mã hóa Base64, ít nhất 32 byte sau giải mã |
 | `APP_CORS_ALLOWED_ORIGINS` | Danh sách origin frontend HTTPS chính xác, phân cách bằng dấu phẩy |
 
@@ -26,19 +26,19 @@ cũ từng nằm trong source, cần đổi credential thực tế và thu hồi
 Profile `prod` đặt `ddl-auto=validate`, tắt Swagger/OpenAPI, không khởi tạo
 user Spring mặc định và chỉ bind backend vào `127.0.0.1`. Cần reverse proxy
 trên cùng host chuyển tiếp đến backend; không đổi bind thành public để khắc
-phục lỗi proxy. Tài khoản dịch vụ không cần quyền sửa schema khi chạy.
+phục lỗi proxy.
 
 ### Database và rollout
 
-Ứng dụng chưa tích hợp Flyway/Liquibase: các file SQL không tự chạy và không có
-đảm bảo migration history. Trước khi deploy, sao lưu và thử khôi phục bản sao;
-kiểm tra schema và migration đã áp dụng trên **đúng** database, bao gồm V16.
-Chỉ chạy phần migration còn thiếu theo thứ tự sau khi kiểm tra phụ thuộc và
-tình trạng dữ liệu; không chạy lại toàn bộ SQL một cách mù quáng. Chạy bằng
-tài khoản migration riêng, sau đó khởi động profile `prod`; `validate` sẽ báo
-nếu mapping Hibernate không khớp schema. V16 mới chỉ được áp dụng vào DB local,
-không đồng nghĩa đã áp dụng ở production. Chuẩn bị rollback ứng dụng và kế
-hoạch khôi phục DB trước rollout.
+Profile `prod` dùng Flyway: khi khởi động, ứng dụng tự chạy các migration từ V21
+bằng tài khoản `DB_USERNAME` và ghi lịch sử vào bảng `flyway_schema_history`. Tài
+khoản này phải có quyền `CREATE` trên schema `public` và là chủ các bảng đang có
+(`docker/postgres/10-create-app-user.sh` lo cả hai; trên Neon là tài khoản mặc
+định). Các migration tới V20 không tự chạy: trên database cũ, kiểm tra và chạy tay
+phần còn thiếu theo thứ tự trước khi khởi động bản này. Trước khi deploy, sao lưu và
+thử khôi phục bản sao trên **đúng** database. Sau Flyway, `validate` sẽ báo nếu
+mapping Hibernate không khớp schema. Chuẩn bị rollback ứng dụng và kế hoạch khôi
+phục DB trước rollout.
 
 `409 Conflict` hiện được trả cho một số trạng thái lượt làm đã nộp/hết hạn,
 không hỗ trợ tracking hoặc thi thử đã dùng; frontend cần xử lý trạng thái này.

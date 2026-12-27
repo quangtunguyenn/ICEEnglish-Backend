@@ -29,6 +29,8 @@ import java.util.UUID;
 public class EnrollmentController {
 
     private static final int CREATED_PER_ADDRESS = 20;
+    /** Mọi địa chỉ cộng lại, vì người phá có thể đổi địa chỉ liên tục. */
+    private static final int CREATED_IN_TOTAL = 100;
     private static final int READS_PER_ADDRESS = 400;
 
     private final EnrollmentService service;
@@ -39,6 +41,7 @@ public class EnrollmentController {
     @ResponseStatus(HttpStatus.CREATED)
     public Receipt create(@RequestBody CreateRequest request, Authentication authentication, HttpServletRequest http) {
         limit("enroll:" + RequestThrottle.clientAddress(http), CREATED_PER_ADDRESS);
+        limit("enroll", CREATED_IN_TOTAL);
         return service.create(request, authentication == null ? null : authentication.getName());
     }
 
