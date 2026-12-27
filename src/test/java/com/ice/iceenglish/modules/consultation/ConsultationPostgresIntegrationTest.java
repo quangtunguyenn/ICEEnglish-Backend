@@ -39,6 +39,9 @@ class ConsultationPostgresIntegrationTest {
         var dataSource = new DriverManagerDataSource(isolated, user, password);
         new ResourceDatabasePopulator(new ClassPathResource(
                 "db/migration/V10__Create_consultation_requests.sql")).execute(dataSource);
+        new JdbcTemplate(dataSource).execute("CREATE TABLE users (id uuid PRIMARY KEY, password_hash varchar(255) NOT NULL)");
+        new ResourceDatabasePopulator(new ClassPathResource(
+                "db/migration/V21__Add_accounts_study_and_enrollment.sql")).execute(dataSource);
         registry.add("spring.datasource.url", () -> isolated);
         registry.add("spring.datasource.username", () -> user);
         registry.add("spring.datasource.password", () -> password);
@@ -55,7 +58,7 @@ class ConsultationPostgresIntegrationTest {
     @Test
     void migrationAndJpaSupportCreateUpdateAndAllFilters() {
         var created = service.create(new CreateRequest("An", BigDecimal.valueOf(2008),
-                new BigDecimal("8.5555"), "0901234567"));
+                new BigDecimal("8.5555"), "0901234567", null, null));
         assertNotNull(created.id());
         assertEquals(ConsultationStatus.NOT_DONE, service.list(null, null).get(0).status());
         assertEquals(new BigDecimal("8.5555"), service.list(null, null).get(0).targetGrade());

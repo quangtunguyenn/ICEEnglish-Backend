@@ -1,6 +1,8 @@
 package com.ice.iceenglish.modules.users.service;
 
 import com.ice.iceenglish.core.security.JwtService;
+import com.ice.iceenglish.core.time.ServerTime;
+import com.ice.iceenglish.modules.account.AccountRules;
 import com.ice.iceenglish.modules.users.dto.LoginRequest;
 import com.ice.iceenglish.modules.users.dto.StudentCreateRequest;
 import com.ice.iceenglish.modules.users.dto.UserProfileResponse;
@@ -12,12 +14,20 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.util.Locale;
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
 public class AuthService {
+
+    private static final String WRONG_CREDENTIALS = "Tên đăng nhập hoặc mật khẩu không chính xác.";
+    private static final Set<String> LOGIN_ROLES = Set.of("MEMBER", "STUDENT", "TEACHER", "ADMIN");
+    private static final Duration SEEN_INTERVAL = Duration.ofHours(1);
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -44,32 +54,56 @@ public class AuthService {
     }
 
     public String login(LoginRequest request) {
-        loginProtection.assertNotLocked(request.getUsername());
-        User user = userRepository.findByUsername(request.getUsername())
+        String typed = request.getUsername() == null ? "" : request.getUsername().trim();
+        loginProtection.assertNotLocked(typed);
+        User user = findForLogin(typed)
                 .orElseThrow(() -> {
-                    loginProtection.recordFailure(request.getUsername());
-                    return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Tên đăng nhập hoặc mật khẩu không chính xác.");
+                    loginProtection.recordFailure(typed);
+                    return new ResponseStatusException(HttpStatus.UNAUTHORIZED, WRONG_CREDENTIALS);
                 });
+        // Đếm theo tài khoản, để đổi qua lại giữa tên đăng nhập và email không được thêm lượt thử.
+        loginProtection.assertNotLocked(user.getUsername());
 
-        if (!loginProtection.verify(() -> passwordEncoder.matches(request.getPassword(), user.getPasswordHash()))) {
-            loginProtection.recordFailure(request.getUsername());
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Tên đăng nhập hoặc mật khẩu không chính xác.");
+        if (!loginProtection.verify(() -> user.getPasswordHash() != null
+                && passwordEncoder.matches(request.getPassword(), user.getPasswordHash()))) {
+            loginProtection.recordFailure(user.getUsername());
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, WRONG_CREDENTIALS);
         }
         if (!Boolean.TRUE.equals(user.getIsActive())) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Tài khoản đã bị vô hiệu hóa.");
         }
         String role = user.getRole() == null ? "" : user.getRole().trim().toUpperCase(Locale.ROOT);
-        if (!"STUDENT".equals(role) && !"TEACHER".equals(role) && !"ADMIN".equals(role)) {
+        if (!LOGIN_ROLES.contains(role)) {
             throw new IllegalStateException("Role người dùng không hợp lệ.");
         }
         String token = jwtService.generateToken(user.getUsername(), role, user.getId());
-        loginProtection.clearFailures(request.getUsername());
+        loginProtection.clearFailures(user.getUsername());
         return token;
+    }
+
+    /** Nhận tên đăng nhập, email hoặc số điện thoại, không bắt gõ đúng chữ hoa chữ thường. */
+    private Optional<User> findForLogin(String typed) {
+        Optional<User> exact = userRepository.findByUsername(typed);
+        if (exact.isPresent()) {
+            return exact;
+        }
+        String lower = typed.toLowerCase(Locale.ROOT);
+        if (lower.contains("@")) {
+            return userRepository.findByEmail(lower);
+        }
+        String phone = AccountRules.phoneOrNull(typed);
+        String candidate = phone == null ? lower : phone;
+        return candidate.equals(typed) ? Optional.empty() : userRepository.findByUsername(candidate);
     }
 
     public UserProfileResponse getProfile(String username, List<String> authorities) {
         User user = userRepository.findByUsername(username)
                 .orElseThrow(() -> new IllegalStateException("Không tìm thấy tài khoản đăng nhập."));
+        LocalDateTime now = LocalDateTime.now(ServerTime.CLOCK);
+        if (user.getLastSeenAt() == null || user.getLastSeenAt().isBefore(now.minus(SEEN_INTERVAL))) {
+            user.setLastSeenAt(now);
+            userRepository.save(user);
+        }
         return UserProfileResponse.builder()
                 .id(user.getId())
                 .username(user.getUsername())
@@ -80,6 +114,13 @@ public class AuthService {
                 .gender(user.getGender())
                 .isActive(user.getIsActive())
                 .role(user.getRole())
+                .email(user.getEmail())
+                .emailVerified(user.getEmailVerified())
+                .phone(user.getPhone())
+                .weeklyEmail(user.getWeeklyEmail())
+                .hasPassword(user.getPasswordHash() != null)
+                .hasGoogle(user.getGoogleSub() != null)
+                .reportToken(user.getReportToken())
                 .authorities(authorities)
                 .build();
     }

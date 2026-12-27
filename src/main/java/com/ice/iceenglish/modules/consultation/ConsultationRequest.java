@@ -37,4 +37,12 @@ public class ConsultationRequest {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 8)
     private ConsultationStatus status;
+
+    /** Bối cảnh do website soạn: điểm vừa làm, dạng còn yếu. Giúp người gọi lại tư vấn đúng chỗ. */
+    @Column(length = 500)
+    private String note;
+
+    /** Trang mà học sinh gửi đăng ký. */
+    @Column(length = 40)
+    private String source;
 }

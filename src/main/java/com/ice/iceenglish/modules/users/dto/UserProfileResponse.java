@@ -21,5 +21,12 @@ public class UserProfileResponse {
     private String gender;
     private Boolean isActive;
     private String role;
+    private String email;
+    private Boolean emailVerified;
+    private String phone;
+    private Boolean weeklyEmail;
+    private Boolean hasPassword;
+    private Boolean hasGoogle;
+    private UUID reportToken;
     private List<String> authorities;
 }

@@ -5,6 +5,7 @@ import com.ice.iceenglish.modules.users.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -17,6 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class UserRoleCache {
 
     private static final int MAX_ENTRIES = 20_000;
+    private static final LocalDateTime UNKNOWN_ISSUE_TIME = LocalDateTime.of(1970, 1, 1, 0, 0);
 
     private record Entry(UUID userId, String role, long expiresAtNanos) {}
 
@@ -30,12 +32,16 @@ public class UserRoleCache {
         this.ttlNanos = ttlSeconds * 1_000_000_000L;
     }
 
-    /** Role thô của user đang hoạt động, rỗng nếu user không tồn tại hoặc bị vô hiệu hóa. */
-    public Optional<String> findRole(String username, UUID userId) {
+    /**
+     * Role thô của user đang hoạt động, rỗng nếu user không tồn tại, bị vô hiệu hóa, hoặc phiên được cấp
+     * trước lần đổi mật khẩu gần nhất.
+     */
+    public Optional<String> findRole(String username, UUID userId, LocalDateTime tokenIssuedAt) {
+        LocalDateTime issuedAt = tokenIssuedAt == null ? UNKNOWN_ISSUE_TIME : tokenIssuedAt;
         long now = System.nanoTime();
         Entry cached = cache.get(username);
         if (cached != null && cached.userId().equals(userId) && now - cached.expiresAtNanos() < 0) {
-            if (userRepository.existsByIdAndUsernameAndIsActiveTrue(userId, username)) {
+            if (userRepository.isSessionValid(userId, username, issuedAt)) {
                 return Optional.of(cached.role());
             }
             cache.remove(username, cached);
@@ -43,6 +49,7 @@ public class UserRoleCache {
         }
         Optional<String> role = userRepository.findByUsername(username)
                 .filter(user -> userId.equals(user.getId()) && Boolean.TRUE.equals(user.getIsActive()))
+                .filter(user -> user.getSessionsValidFrom() == null || !user.getSessionsValidFrom().isAfter(issuedAt))
                 .map(User::getRole);
         if (role.isPresent() && ttlNanos > 0) {
             if (cache.size() >= MAX_ENTRIES) {

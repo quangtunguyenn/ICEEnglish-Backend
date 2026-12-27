@@ -1,0 +1,93 @@
+package com.ice.iceenglish.modules.account;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.regex.Pattern;
+
+/** Kiểm tra và chuẩn hóa thông tin tài khoản; thông báo lỗi viết cho học sinh đọc. */
+public final class AccountRules {
+
+    public static final int LEARNER_PASSWORD = 8;
+    public static final int STAFF_PASSWORD = 10;
+
+    /** BCrypt chỉ băm 72 byte đầu, dài hơn thì phần sau không có tác dụng. */
+    private static final int MAX_PASSWORD_BYTES = 72;
+    private static final Pattern NAME = Pattern.compile("[\\p{L}\\p{M}]+(?:[ .'’-]+[\\p{L}\\p{M}]+)*\\.?");
+    private static final Pattern EMAIL = Pattern.compile("[a-z0-9._%+-]{1,64}@[a-z0-9-]+(?:\\.[a-z0-9-]+)+");
+    private static final Pattern USERNAME = Pattern.compile("[a-z0-9][a-z0-9._@+-]{2,49}");
+    private static final Pattern PHONE = Pattern.compile("0\\d{9}");
+
+    private AccountRules() {
+    }
+
+    public static String fullName(String raw) {
+        String name = raw == null ? "" : raw.trim().replaceAll("\\s+", " ");
+        if (name.length() < 2 || name.length() > 100 || !NAME.matcher(name).matches()) {
+            throw badRequest("Nhập họ tên bằng chữ, từ 2 chữ cái trở lên.");
+        }
+        return name;
+    }
+
+    /** Email cũng là tên đăng nhập của tài khoản miễn phí nên giới hạn 100 ký tự như cột username. */
+    public static String email(String raw) {
+        String email = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if (email.length() > 100 || !EMAIL.matcher(email).matches()) {
+            throw badRequest("Email chưa đúng, ví dụ ten@gmail.com.");
+        }
+        return email;
+    }
+
+    public static String emailOrNull(String raw) {
+        return raw == null || raw.isBlank() ? null : email(raw);
+    }
+
+    public static String username(String raw) {
+        String username = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if (!USERNAME.matcher(username).matches()) {
+            throw badRequest("Tên đăng nhập dài 3 đến 50 ký tự, chỉ gồm chữ không dấu, số và các dấu . _ - @.");
+        }
+        return username;
+    }
+
+    public static void password(String password, int minLength) {
+        if (password == null || password.length() < minLength) {
+            throw badRequest("Mật khẩu cần ít nhất " + minLength + " ký tự.");
+        }
+        if (password.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
+            throw badRequest("Mật khẩu dài quá, dùng tối đa khoảng 60 ký tự thôi.");
+        }
+    }
+
+    public static String phone(String raw) {
+        String phone = phoneOrNull(raw);
+        if (phone == null) {
+            throw badRequest("Số điện thoại cần đủ 10 chữ số, ví dụ 0901 234 567.");
+        }
+        return phone;
+    }
+
+    /** "+84 901.234.567" -> "0901234567"; trả null nếu không phải số điện thoại Việt Nam. */
+    public static String phoneOrNull(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String digits = raw.trim().replaceAll("[\\s.()-]", "").replaceFirst("^(?:\\+84|84(?=\\d{9}$))", "0");
+        return PHONE.matcher(digits).matches() ? digits : null;
+    }
+
+    /** Cắt bớt ghi chú tự do, trả null nếu trống. */
+    public static String note(String raw, int maxLength) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String note = raw.trim();
+        return note.length() <= maxLength ? note : note.substring(0, maxLength);
+    }
+
+    public static ResponseStatusException badRequest(String message) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
+    }
+}

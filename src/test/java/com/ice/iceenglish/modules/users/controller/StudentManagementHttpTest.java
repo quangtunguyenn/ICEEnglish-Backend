@@ -105,7 +105,7 @@ class StudentManagementHttpTest {
         when(jwtService.extractUsername("token")).thenReturn("student");
         when(jwtService.extractUserId("token")).thenReturn(id);
         when(repository.findByUsername("student")).thenReturn(Optional.of(user));
-        when(repository.existsByIdAndUsernameAndIsActiveTrue(id, "student")).thenReturn(true, false);
+        when(repository.isSessionValid(eq(id), eq("student"), any())).thenReturn(true, false);
         mvc.perform(get("/api/v1/auth/profile").header("Authorization", "Bearer token"))
                 .andExpect(status().isOk());
         mvc.perform(get("/api/v1/auth/profile").header("Authorization", "Bearer token"))

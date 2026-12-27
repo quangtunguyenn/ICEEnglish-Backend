@@ -1,5 +1,6 @@
 package com.ice.iceenglish.core.security;
 
+import com.ice.iceenglish.core.time.ServerTime;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
@@ -12,6 +13,7 @@ import org.springframework.stereotype.Service;
 
 import java.security.Key;
 import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
@@ -33,6 +35,10 @@ public class JwtService {
     @Value("${application.security.jwt.expiration:86400000}") // 24 giờ (ms)
     private long jwtExpiration;
 
+    // Học sinh ôn mỗi ngày trên máy của mình nên giữ đăng nhập lâu; đổi mật khẩu là các phiên cũ hết hiệu lực.
+    @Value("${application.security.jwt.learner-expiration:2592000000}") // 30 ngày (ms)
+    private long learnerExpiration;
+
     @PostConstruct
     void validateSigningKey() {
         getSignInKey();
@@ -42,7 +48,8 @@ public class JwtService {
         Map<String, Object> extraClaims = new HashMap<>();
         extraClaims.put("role", role);
         extraClaims.put("userId", userId.toString());
-        return buildToken(extraClaims, username, jwtExpiration);
+        boolean learner = "STUDENT".equals(role) || "MEMBER".equals(role);
+        return buildToken(extraClaims, username, learner ? learnerExpiration : jwtExpiration);
     }
 
     private String buildToken(Map<String, Object> extraClaims, String username, long expiration) {
@@ -63,6 +70,12 @@ public class JwtService {
     public UUID extractUserId(String token) {
         String id = extractClaim(token, claims -> claims.get("userId", String.class));
         return id == null ? null : UUID.fromString(id);
+    }
+
+    /** Lúc cấp phiên, theo giờ Việt Nam như các cột thời gian trong database. */
+    public LocalDateTime extractIssuedAt(String token) {
+        Date issuedAt = extractClaim(token, Claims::getIssuedAt);
+        return issuedAt == null ? null : LocalDateTime.ofInstant(issuedAt.toInstant(), ServerTime.ZONE_ID);
     }
 
     public String extractRole(String token) {

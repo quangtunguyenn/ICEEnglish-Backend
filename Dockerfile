@@ -21,7 +21,7 @@ RUN SPRING_PROFILES_ACTIVE=prod,cloudrun APP_CORS_ALLOWED_ORIGINS=http://localho
     DB_URL=jdbc:postgresql://127.0.0.1:1/none DB_USERNAME=none DB_PASSWORD=none \
     JWT_SECRET=0000000000000000000000000000000000000000000000000000000000000000 \
     java -XX:ArchiveClassesAtExit=/app/app.jsa -Dspring.context.exit=onRefresh \
-    -Dspring.jpa.hibernate.ddl-auto=none \
+    -Dspring.jpa.hibernate.ddl-auto=none -Dspring.flyway.enabled=false \
     -Dspring.jpa.properties.hibernate.boot.allow_jdbc_metadata_access=false \
     -jar app.jar
 

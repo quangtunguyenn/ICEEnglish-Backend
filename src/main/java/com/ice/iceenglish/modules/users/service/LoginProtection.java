@@ -13,6 +13,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 /**
  * Bảo vệ đăng nhập: (1) giới hạn số lượt băm BCrypt chạy song song để không chiếm hết CPU và luồng Tomcat
@@ -52,6 +53,15 @@ public class LoginProtection {
 
     /** Chạy phép so khớp mật khẩu trong giới hạn song song; quá thời gian chờ thì trả 503 thay vì treo lâu. */
     public boolean verify(BooleanSupplier passwordMatches) {
+        return withHashingSlot(passwordMatches::getAsBoolean);
+    }
+
+    /** Băm mật khẩu mới, dùng chung giới hạn song song với đăng nhập. */
+    public String hash(Supplier<String> hashing) {
+        return withHashingSlot(hashing);
+    }
+
+    private <T> T withHashingSlot(Supplier<T> work) {
         boolean acquired;
         try {
             acquired = hashingSlots.tryAcquire(hashingWaitSeconds, TimeUnit.SECONDS);
@@ -63,7 +73,7 @@ public class LoginProtection {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Hệ thống đang bận, vui lòng thử lại.");
         }
         try {
-            return passwordMatches.getAsBoolean();
+            return work.get();
         } finally {
             hashingSlots.release();
         }

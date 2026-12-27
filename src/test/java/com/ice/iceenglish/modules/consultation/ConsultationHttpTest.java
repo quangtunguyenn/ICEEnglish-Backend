@@ -5,6 +5,7 @@ import com.ice.iceenglish.core.security.JwtAuthenticationFilter;
 import com.ice.iceenglish.core.security.RequestThrottle;
 import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.BeforeEach;
+import com.ice.iceenglish.modules.site.EventCounter;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -32,6 +33,7 @@ class ConsultationHttpTest {
     @MockitoBean private JwtAuthenticationFilter filter;
     @MockitoBean private Clock clock;
     @MockitoBean private LeadNotifier notifier;
+    @MockitoBean private EventCounter events;
 
     @BeforeEach
     void setUp() throws Exception {

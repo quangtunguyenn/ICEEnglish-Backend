@@ -57,6 +57,16 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/ping").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/consultation-requests").permitAll()
                         .requestMatchers("/api/v1/guest/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/google",
+                                "/api/v1/auth/forgot-password", "/api/v1/auth/links/*", "/api/v1/auth/verify-email",
+                                "/api/v1/auth/unsubscribe",
+                                "/api/v1/events", "/api/v1/enrollments", "/api/v1/enrollments/*/claim",
+                                "/api/v1/enrollments/*/activation", "/api/v1/payments/sepay").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/site", "/api/v1/site/teacher-photo",
+                                "/api/v1/enrollments/*", "/api/v1/reports/*").permitAll()
+                        // Tài khoản miễn phí (MEMBER) chỉ tự quản lý tài khoản và dữ liệu tự học của mình;
+                        // nội dung thì dùng các API /guest như khách. Mọi API còn lại dành cho học viên và nhân sự.
+                        .requestMatchers("/api/v1/auth/profile", "/api/v1/account", "/api/v1/account/**").authenticated()
                         .requestMatchers(
                                 "/v3/api-docs/**",
                                 "/swagger-ui/**",
@@ -64,7 +74,8 @@ public class SecurityConfig {
                                 "/swagger-resources/**",
                                 "/webjars/**")
                         .permitAll()
-                        .anyRequest().authenticated())
+                        .anyRequest().hasAnyAuthority("STUDENT", "TEACHER", "ADMIN",
+                                "ROLE_STUDENT", "ROLE_TEACHER", "ROLE_ADMIN"))
                 // Mặc định Spring Security trả 403 cho cả trường hợp "chưa xác thực"
                 // (token sai/hết hạn/không có). Tách ra để dễ debug:
                 // 401 = token có vấn đề, 403 = đã đăng nhập nhưng không đủ quyền.

@@ -61,6 +61,9 @@ class StudentManagementPostgresIntegrationTest {
         setup.update("INSERT INTO users (id, username, password_hash, role) VALUES (?, 'legacy', 'hash', 'STUDENT')",
                 UUID.randomUUID());
         migrate();
+        setup.execute("CREATE TABLE consultation_requests (id uuid PRIMARY KEY)");
+        new ResourceDatabasePopulator(new ClassPathResource(
+                "db/migration/V21__Add_accounts_study_and_enrollment.sql")).execute(isolatedDataSource);
         registry.add("spring.datasource.url", () -> isolated);
         registry.add("spring.datasource.username", () -> user);
         registry.add("spring.datasource.password", () -> password);

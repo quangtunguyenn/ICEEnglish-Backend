@@ -17,6 +17,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -27,7 +28,7 @@ import java.util.UUID;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private static final String BEARER_PREFIX = "Bearer ";
-    private static final Set<String> ALLOWED_ROLES = Set.of("STUDENT", "TEACHER", "ADMIN");
+    private static final Set<String> ALLOWED_ROLES = Set.of("MEMBER", "STUDENT", "TEACHER", "ADMIN");
 
     private final JwtService jwtService;
     private final UserRoleCache userRoleCache;
@@ -61,9 +62,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         final String username;
         final UUID userId;
+        final LocalDateTime issuedAt;
         try {
             username = jwtService.extractUsername(jwt);
             userId = jwtService.extractUserId(jwt);
+            issuedAt = jwtService.extractIssuedAt(jwt);
         } catch (JwtException | IllegalArgumentException ignored) {
             // Hết hạn / sai chữ ký / sai định dạng -> không xác thực, EntryPoint sẽ trả 401
             filterChain.doFilter(request, response);
@@ -71,7 +74,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         if (username != null && userId != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-            String role = userRoleCache.findRole(username, userId)
+            String role = userRoleCache.findRole(username, userId, issuedAt)
                     .map(this::normalizeRole)
                     .orElse(null);
 

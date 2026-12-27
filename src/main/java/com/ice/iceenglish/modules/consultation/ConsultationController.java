@@ -4,6 +4,7 @@ import com.ice.iceenglish.modules.consultation.ConsultationDtos.CreateRequest;
 import com.ice.iceenglish.modules.consultation.ConsultationDtos.Response;
 import com.ice.iceenglish.modules.consultation.ConsultationDtos.StatusRequest;
 import com.ice.iceenglish.core.security.RequestThrottle;
+import com.ice.iceenglish.modules.site.EventCounter;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -27,6 +28,7 @@ public class ConsultationController {
     private final ConsultationService service;
     private final LeadNotifier notifier;
     private final RequestThrottle throttle;
+    private final EventCounter events;
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
@@ -38,6 +40,7 @@ public class ConsultationController {
         }
         Response created = service.create(request);
         notifier.newLead(created);
+        events.count("lead");
         return created;
     }
 

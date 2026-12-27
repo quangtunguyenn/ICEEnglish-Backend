@@ -1,5 +1,6 @@
 package com.ice.iceenglish.modules.consultation;
 
+import com.ice.iceenglish.modules.account.AccountRules;
 import com.ice.iceenglish.modules.consultation.ConsultationDtos.CreateRequest;
 import com.ice.iceenglish.modules.consultation.ConsultationDtos.Response;
 import com.ice.iceenglish.modules.consultation.ConsultationDtos.StatusRequest;
@@ -59,6 +60,8 @@ public class ConsultationService {
         request.setPhoneNumberRequest(phone);
         request.setDateRequest(now);
         request.setStatus(ConsultationStatus.NOT_DONE);
+        request.setNote(AccountRules.note(input.note(), 500));
+        request.setSource(AccountRules.note(input.source(), 40));
         return Response.from(repository.save(request));
     }
 

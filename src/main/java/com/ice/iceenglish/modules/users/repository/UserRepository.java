@@ -9,6 +9,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.List;
 import java.util.UUID;
@@ -22,7 +23,29 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     // Tự động sinh câu lệnh: SELECT * FROM users WHERE username = ?
     Optional<User> findByUsername(String username);
 
-    boolean existsByIdAndUsernameAndIsActiveTrue(UUID id, String username);
+    Optional<User> findByEmail(String email);
+
+    Optional<User> findByGoogleSub(String googleSub);
+
+    boolean existsByEmail(String email);
+
+    /** Phiên còn dùng được: tài khoản đang mở và phiên không cấp trước lần đổi mật khẩu gần nhất. */
+    @Query("""
+            select count(u) > 0 from User u
+            where u.id = :id and u.username = :username and u.isActive = true
+              and (u.sessionsValidFrom is null or u.sessionsValidFrom <= :issuedAt)""")
+    boolean isSessionValid(@Param("id") UUID id, @Param("username") String username,
+            @Param("issuedAt") LocalDateTime issuedAt);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.id = :id")
+    Optional<User> findByIdForUpdate(@Param("id") UUID id);
+
+    long countByRole(String role);
+
+    long countByStudentIrnStartingWith(String prefix);
+
+    boolean existsByStudentIrn(String studentIrn);
 
     @Query("select u from User u where upper(trim(u.role)) = 'STUDENT' order by u.createdAt desc, u.id desc")
     List<User> findAllStudents();
