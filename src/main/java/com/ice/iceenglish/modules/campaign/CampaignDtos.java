@@ -27,25 +27,31 @@ public final class CampaignDtos {
      */
     public record Round(int week, LocalDate opensOn, LocalDateTime closesAt, String title, String topic, String source,
             int minutes, List<Question> questions, Map<String, String> passages, String inviteLine, String mainButton,
-            LocalDateTime sessionAt, boolean hasExam, String videoUrl, String winner) {
-        static Round from(CampaignRound r) {
+            LocalDateTime sessionAt, boolean hasExam, String videoUrl, String winner, Board board) {
+        static Round from(CampaignRound r, Board board) {
             Content content = r.readContent();
             return new Round(r.getWeek(), r.getOpensOn(), r.closesAt(), r.getTitle(), r.getTopic(), r.getSource(),
                     r.getMinutes(), content.questions(), content.passages(), r.getInviteLine(), r.getMainButton(),
-                    r.getSessionAt(), r.getExamId() != null, r.getVideoUrl(), r.getWinner());
+                    r.getSessionAt(), r.getExamId() != null, r.getVideoUrl(), r.getWinner(), board);
         }
     }
 
     public record PastRound(int week, LocalDate opensOn, String title, String topic, int questionCount, String winner) {
     }
 
-    /** {@code count} chỉ có khi đủ đông; trước đó trang chỉ nêu tên trường. */
-    public record SchoolCount(String school, Long count) {
+    public record SchoolCount(String school, long count) {
+    }
+
+    /**
+     * Bảng trường của một tập, đếm số bạn chứ không đếm điểm. {@code schools}: các trường đang đua, đông trước.
+     * {@code others}: bạn học trường không nhận ra tên. {@code resting}: trường vừa thắng tập trước, có đếm mà không xếp hạng.
+     */
+    public record Board(List<SchoolCount> schools, long others, String resting, long restingCount, long total) {
     }
 
     /** {@code nextOpensOn} chỉ lộ ngày, không lộ tình huống sắp tới. */
-    public record View(boolean on, List<String> schools, Round current, boolean counting, List<SchoolCount> standings,
-            String resting, LocalDate nextOpensOn, LocalDateTime nextSessionAt, List<PastRound> past) {
+    public record View(boolean on, List<String> schools, List<String> moreSchools, Round current, boolean counting,
+            LocalDate nextOpensOn, LocalDateTime nextSessionAt, List<PastRound> past) {
     }
 
     public record EntryRequest(Integer week, String device, String school, String takesExam, String answers,
@@ -53,7 +59,7 @@ public final class CampaignDtos {
     }
 
     /** {@code position}: bạn thứ mấy của trường trong tuần. */
-    public record Receipt(boolean counted, String school, long position, ClassView classRoom) {
+    public record Receipt(boolean counted, String school, long position, ClassView classRoom, Board board) {
     }
 
     public record TeacherQuestionRequest(Integer week, String device, String question) {
@@ -83,9 +89,6 @@ public final class CampaignDtos {
             Boolean published, String winner) {
     }
 
-    public record SchoolStats(String school, long count) {
-    }
-
     /** {@code picks}: số bạn chọn A, B, C, D, bỏ trống. */
     public record QuestionStats(int number, String answer, List<Integer> picks, int wrong, int total) {
     }
@@ -101,7 +104,7 @@ public final class CampaignDtos {
             LocalDateTime sessionAt, String sessionUrl, UUID examId, String videoUrl, boolean published, String winner) {
     }
 
-    public record RoundStats(int week, List<SchoolStats> schools, List<String> otherSchools, Map<String, Long> takesExam,
+    public record RoundStats(int week, List<SchoolCount> schools, List<SchoolCount> otherSchools, Map<String, Long> takesExam,
             List<QuestionStats> questions, List<ClassStats> classes, List<TeacherQuestion> teacherQuestions,
             List<QuestionStats> examQuestions) {
     }

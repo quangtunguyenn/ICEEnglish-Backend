@@ -147,12 +147,13 @@ class CampaignPostgresIntegrationTest {
                 .andExpect(jsonPath("$.position").value(1));
         answer(1, device, "Dĩ An", "AAAAA-").andExpect(status().isOk());
         assertEquals(4, jdbc.queryForObject("SELECT correct FROM campaign_entries WHERE answered = 6 AND answers LIKE 'C%'", Integer.class));
-        answer(1, device(), "THPT Bình An <b>", "BBBBBB").andExpect(jsonPath("$.school").value("Trường khác"));
+        answer(1, device(), "THPT Lạ Hoắc <b>", "BBBBBB").andExpect(jsonPath("$.school").value("Trường khác"));
 
         JsonNode stats = stats(1);
         assertEquals("Dĩ An", stats.get("schools").get(0).get("school").asText());
         assertEquals(2, stats.get("schools").get(0).get("count").asInt());
-        assertEquals("THPT Bình An b", stats.get("otherSchools").get(0).asText());
+        assertEquals("THPT Lạ Hoắc b", stats.get("otherSchools").get(0).get("school").asText());
+        assertEquals(1, stats.get("otherSchools").get(0).get("count").asInt());
         assertEquals("[1,1,1,0,0]", stats.get("questions").get(0).get("picks").toString());
         assertEquals(2, stats.get("questions").get(0).get("wrong").asInt());
         // Bảng lượt làm không có gì chỉ ra học sinh là ai.
@@ -173,17 +174,68 @@ class CampaignPostgresIntegrationTest {
     }
 
     @Test
-    void schoolNumbersStayHiddenUntilTheLeaderHasThirty() throws Exception {
+    void everySchoolIsRankedByHowManyStudentsJoinedTheEpisode() throws Exception {
         save(1, round("2026-12-28", 5));
+        assertEquals(new CampaignDtos.Board(List.of(), 0, null, 0, 0), board());
+        entries(1, "Trường khác", 4, null);
         entries(1, "Dĩ An", 2, null);
-        entries(1, "Trường khác", 40, null);
-        assertTrue(standings().isEmpty(), "Hai bạn thì chưa nêu trường nào");
-        entries(1, "Dĩ An", 3, null);
-        assertEquals(List.of(new CampaignDtos.SchoolCount("Dĩ An", null)), standings());
-        entries(1, "Nguyễn Trãi", 5, null);
-        assertTrue(standings().isEmpty(), "Đang bằng nhau thì không nêu tên trường nào");
-        entries(1, "Dĩ An", 25, null);
-        assertEquals(List.of(new CampaignDtos.SchoolCount("Dĩ An", 30L), new CampaignDtos.SchoolCount("Nguyễn Trãi", 5L)), standings());
+        // Trường ngoài năm trường của video vẫn có tên trên bảng, gõ kiểu nào cũng về một mối.
+        answer(1, device(), "thpt ben cat", "CCCCC").andExpect(jsonPath("$.school").value("Bến Cát"));
+        answer(1, device(), "Trường THPT Bến Cát", "CCCCC").andExpect(jsonPath("$.position").value(2));
+        answer(1, device(), "Bến Cát", "CCCCC").andExpect(jsonPath("$.board.schools[0].school").value("Bến Cát"))
+                .andExpect(jsonPath("$.board.schools[0].count").value(3)).andExpect(jsonPath("$.board.total").value(9));
+        assertEquals(new CampaignDtos.Board(List.of(new CampaignDtos.SchoolCount("Bến Cát", 3),
+                new CampaignDtos.SchoolCount("Dĩ An", 2)), 4, null, 0, 9), board());
+        mvc.perform(get("/api/v1/campaign/rounds/1")).andExpect(jsonPath("$.board.total").value(9));
+    }
+
+    @Test
+    void aTypedSchoolJoinsTheBoardOnceTheOwnerListsIt() throws Exception {
+        save(1, round("2026-12-28", 5));
+        answer(1, device(), "Trường Mới Xây", "CCCCC").andExpect(jsonPath("$.school").value("Trường khác"));
+        answer(1, device(), "mới xây", "CCCCC").andExpect(status().isOk());
+        JsonNode typed = stats(1).get("otherSchools");
+        assertEquals(1, typed.size(), "Hai cách viết là một trường");
+        assertEquals(2, typed.get(0).get("count").asInt());
+        assertEquals(2, board().others());
+        assertFalse(mvc.perform(get("/api/v1/campaign")).andReturn().getResponse()
+                .getContentAsString(StandardCharsets.UTF_8).contains("Mới Xây"), "Chữ học sinh tự gõ không lên trang");
+    }
+
+    @Test
+    void aVideoWithOnlyAFewQuestionsStillCounts() throws Exception {
+        save(1, round("2026-12-28", 3));
+        answer(1, device(), "Dĩ An", "CC-").andExpect(status().isBadRequest());
+        answer(1, device(), "Dĩ An", "CCA").andExpect(status().isOk()).andExpect(jsonPath("$.counted").value(true));
+        save(2, round("2026-12-28", 40));
+        Map<String, Object> tooLong = round("2026-12-28", 41);
+        asAdmin(put("/api/v1/admin/campaign/rounds/3"), tooLong).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void anExtraEpisodeInTheMiddleOfTheWeekLocksOnTheSameSunday() throws Exception {
+        save(1, round("2026-12-28", 5));
+        Map<String, Object> extra = round("2026-12-30", 3);
+        extra.put("noSession", true);
+        save(24, extra);
+        at("2026-12-30T09:00");
+        assertEquals(24, service.view().current().week());
+        assertEquals(java.time.LocalDateTime.parse("2027-01-03T18:00"), service.view().current().closesAt());
+        assertEquals(java.time.LocalDateTime.parse("2027-01-03T20:00"), service.view().nextSessionAt());
+        answer(1, device(), "Dĩ An", "CCCCC").andExpect(jsonPath("$.counted").value(true));
+        answer(24, device(), "Dĩ An", "CCC").andExpect(jsonPath("$.counted").value(true)).andExpect(jsonPath("$.board.total").value(1));
+    }
+
+    @Test
+    void theExamQuestionCanBeAnsweredAfterTheScore() throws Exception {
+        save(1, round("2026-12-28", 5));
+        String device = device();
+        answer(1, device, "Dĩ An", "CCCCC").andExpect(status().isOk());
+        for (String takes : new String[] { "YES", "" }) {
+            mvc.perform(json(post("/api/v1/campaign/entries"), Map.of("week", 1, "device", device, "school", "Dĩ An",
+                    "answers", "CCCCC", "takesExam", takes))).andExpect(status().isOk());
+        }
+        assertEquals("YES", jdbc.queryForObject("SELECT takes_exam FROM campaign_entries", String.class));
     }
 
     @Test
@@ -222,8 +274,7 @@ class CampaignPostgresIntegrationTest {
         entries(2, "Nguyễn Trãi", 31, null);
         CampaignDtos.View view = service.view();
         assertEquals(2, view.current().week());
-        assertEquals("Dĩ An", view.resting());
-        assertEquals(List.of("Nguyễn Trãi"), view.standings().stream().map(CampaignDtos.SchoolCount::school).toList());
+        assertEquals(new CampaignDtos.Board(List.of(new CampaignDtos.SchoolCount("Nguyễn Trãi", 31)), 0, "Dĩ An", 35, 66), view.current().board());
         assertEquals(List.of(1), view.past().stream().map(CampaignDtos.PastRound::week).toList());
         assertNull(view.nextOpensOn(), "Tuần chưa duyệt thì không hứa trước ngày mở");
         mvc.perform(get("/api/v1/campaign/rounds/1")).andExpect(jsonPath("$.questions.length()").value(5));
@@ -344,7 +395,7 @@ class CampaignPostgresIntegrationTest {
         mvc.perform(get("/api/v1/admin/campaign/seats")).andExpect(status().isUnauthorized());
         mvc.perform(json(put("/api/v1/admin/campaign/rounds/1"), round("2026-12-28", 5))).andExpect(status().isUnauthorized());
 
-        asAdmin(put("/api/v1/admin/campaign/rounds/1"), round("2026-12-28", 4)).andExpect(status().isBadRequest());
+        asAdmin(put("/api/v1/admin/campaign/rounds/1"), round("2026-12-28", 41)).andExpect(status().isBadRequest());
         asAdmin(put("/api/v1/admin/campaign/rounds/61"), round("2026-12-28", 5)).andExpect(status().isBadRequest());
         for (Map<String, Object> change : List.<Map<String, Object>>of(Map.of("explanation", " "), Map.of("answer", "E"),
                 Map.of("options", List.of("a", "A", "c", "d")), Map.of("passage", "khong-co"))) {
@@ -450,9 +501,9 @@ class CampaignPostgresIntegrationTest {
         return exam;
     }
 
-    private List<CampaignDtos.SchoolCount> standings() {
+    private CampaignDtos.Board board() {
         service.evictView();
-        return service.view().standings();
+        return service.view().current().board();
     }
 
     private void save(int week, Map<String, Object> round) throws Exception {

@@ -11,8 +11,10 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.TemporalAdjusters;
 import java.util.UUID;
 
 /** Một tuần của chuỗi "Giả sử": tình huống trong video và bài học sinh làm trên website. */
@@ -88,9 +90,9 @@ public class CampaignRound {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
-    /** Khóa sổ đua trường lúc 18:00 Chủ nhật, trước buổi chữa đề. */
+    /** Khóa sổ đua trường lúc 18:00 Chủ nhật, trước buổi chữa đề. Tập mở giữa tuần cũng khóa cùng Chủ nhật đó. */
     public LocalDateTime closesAt() {
-        return opensOn.plusDays(6).atTime(18, 0);
+        return opensOn.with(TemporalAdjusters.next(DayOfWeek.SUNDAY)).atTime(18, 0);
     }
 
     boolean isCounting(LocalDateTime now) {

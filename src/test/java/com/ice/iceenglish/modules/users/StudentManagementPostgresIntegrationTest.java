@@ -63,7 +63,8 @@ class StudentManagementPostgresIntegrationTest {
         migrate();
         setup.execute("CREATE TABLE consultation_requests (id uuid PRIMARY KEY)");
         new ResourceDatabasePopulator(new ClassPathResource(
-                "db/migration/V21__Add_accounts_study_and_enrollment.sql")).execute(isolatedDataSource);
+                "db/migration/V21__Add_accounts_study_and_enrollment.sql"),
+                new ClassPathResource("db/migration/V26__Add_user_avatar.sql")).execute(isolatedDataSource);
         registry.add("spring.datasource.url", () -> isolated);
         registry.add("spring.datasource.username", () -> user);
         registry.add("spring.datasource.password", () -> password);

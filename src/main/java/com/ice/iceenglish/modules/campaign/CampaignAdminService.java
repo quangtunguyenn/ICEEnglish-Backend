@@ -165,8 +165,8 @@ public class CampaignAdminService {
 
     private static Content content(RoundRequest input) {
         List<Question> raw = input.questions() == null ? List.of() : input.questions();
-        if (!raw.isEmpty() && (raw.size() < CampaignService.MIN_ANSWERED || raw.size() > MAX_QUESTIONS)) {
-            throw AccountRules.badRequest("Bài của tuần có từ " + CampaignService.MIN_ANSWERED + " tới " + MAX_QUESTIONS + " câu.");
+        if (raw.size() > MAX_QUESTIONS) {
+            throw AccountRules.badRequest("Bài của tập có tối đa " + MAX_QUESTIONS + " câu.");
         }
         Map<String, String> given = input.passages() == null ? Map.of() : input.passages();
         Map<String, String> passages = new LinkedHashMap<>();
@@ -227,14 +227,11 @@ public class CampaignAdminService {
         Map<String, Long> takesExam = new LinkedHashMap<>();
         jdbc.query("SELECT takes_exam, count(*) AS total FROM campaign_entries WHERE week = ? AND takes_exam IS NOT NULL "
                 + "GROUP BY takes_exam", row -> { takesExam.put(row.getString(1), row.getLong(2)); }, week);
-        List<String> others = jdbc.queryForList("""
-                SELECT other_school FROM campaign_entries WHERE week = ? AND other_school IS NOT NULL
-                GROUP BY other_school ORDER BY count(*) DESC, other_school LIMIT 20""", String.class, week);
         List<TeacherQuestion> asked = jdbc.query("""
                 SELECT school, teacher_question, created_at FROM campaign_entries WHERE week = ? AND teacher_question IS NOT NULL
                 ORDER BY created_at DESC LIMIT 100""", (row, index) -> new TeacherQuestion(row.getString("school"),
                 row.getString("teacher_question"), row.getTimestamp("created_at").toLocalDateTime()), week);
-        return new RoundStats(week, campaign.schoolStats(round), others, takesExam, questionStats(round),
+        return new RoundStats(week, campaign.schoolStats(round), campaign.otherSchoolStats(round), takesExam, questionStats(round),
                 campaign.classStats(round), asked, examStats(week));
     }
 

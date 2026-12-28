@@ -22,12 +22,13 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -39,13 +40,10 @@ public class CampaignService {
     static final List<String> DEFAULT_SCHOOLS =
             List.of("Lý Thái Tổ", "Trịnh Hoài Đức", "Dĩ An", "Nguyễn Trãi", "Trần Văn Ơn");
     static final String OTHER_SCHOOL = "Trường khác";
-    /** Từ câu thứ 5 mới đủ để tính Điểm giả sử. */
+    /** Từ câu thứ 5 mới đủ để tính Điểm giả sử. Bài ngắn hơn 5 câu thì làm hết là xong. */
     static final int MIN_ANSWERED = 5;
     static final int CLASS_GOAL = 20;
     static final int CLASSES_PER_WEEK = 3;
-    /** Trường dẫn đầu có từ 30 bạn thì trang mới hiện con số, để tuần đầu ít người không bị trống trải. */
-    static final int SHOW_COUNT_FROM = 30;
-    private static final int NAME_LEADER_FROM = 3;
     private static final Pattern DEVICE = Pattern.compile("[A-Za-z0-9-]{16,64}");
     private static final Pattern CLASS_NAME = Pattern.compile("[\\p{L}\\p{N}][\\p{L}\\p{N} ./-]{0,15}");
     private static final Set<String> TAKES_EXAM = Set.of("YES", "MAYBE", "NO");
@@ -86,14 +84,10 @@ public class CampaignService {
         List<String> schools = schools(settings);
         List<CampaignRound> all = rounds.findAllByOrderByWeekDesc();
         // Mới nhất đứng đầu. Tuần nào chưa kịp có bài mới thì bài gần nhất vẫn ở trên trang.
-        List<CampaignRound> opened = all.stream()
-                .filter(round -> round.isPublished() && !round.getOpensOn().isAfter(now.toLocalDate()))
-                .sorted(Comparator.comparing(CampaignRound::getOpensOn).reversed()).toList();
+        List<CampaignRound> opened = opened(all, now);
         CampaignRound current = opened.isEmpty() ? null : opened.get(0);
-        String resting = opened.size() < 2 ? null : opened.get(1).getWinner();
-        return new View(settings == null || !Boolean.TRUE.equals(settings.off()), schools,
-                current == null ? null : Round.from(current), current != null && current.isCounting(now),
-                current == null ? List.of() : standings(current, resting), resting,
+        return new View(settings == null || !Boolean.TRUE.equals(settings.off()), schools, SchoolNames.others(schools),
+                current == null ? null : Round.from(current, board(current, opened)), current != null && current.isCounting(now),
                 all.stream().filter(CampaignRound::isPublished).map(CampaignRound::getOpensOn)
                         .filter(day -> day.isAfter(now.toLocalDate())).min(Comparator.naturalOrder()).orElse(null),
                 nextSession(all, now),
@@ -101,19 +95,22 @@ public class CampaignService {
                         r.getQuestionCount(), r.getWinner())).toList());
     }
 
-    /** Tuần đầu ít người thì chỉ nêu tên trường dẫn đầu; đủ đông mới hiện con số của mọi trường. */
-    private List<SchoolCount> standings(CampaignRound round, String resting) {
-        List<SchoolStats> racing = schoolStats(round).stream()
-                .filter(item -> !item.school().equals(OTHER_SCHOOL) && !item.school().equals(resting)).toList();
-        if (racing.isEmpty() || racing.get(0).count() < NAME_LEADER_FROM) {
-            return List.of();
-        }
-        SchoolStats leader = racing.get(0);
-        if (leader.count() >= SHOW_COUNT_FROM) {
-            return racing.stream().map(item -> new SchoolCount(item.school(), item.count())).toList();
-        }
-        boolean tie = racing.size() > 1 && racing.get(1).count() == leader.count();
-        return tie ? List.of() : List.of(new SchoolCount(leader.school(), null));
+    private static List<CampaignRound> opened(List<CampaignRound> all, LocalDateTime now) {
+        return all.stream().filter(round -> round.isPublished() && !round.getOpensOn().isAfter(now.toLocalDate()))
+                .sorted(Comparator.comparing(CampaignRound::getOpensOn).reversed()).toList();
+    }
+
+    /** Hiện con số thật từ bạn đầu tiên. Trường vừa thắng tập liền trước vẫn được đếm nhưng không xếp hạng. */
+    private Board board(CampaignRound round, List<CampaignRound> opened) {
+        String resting = opened.stream().filter(item -> item.getOpensOn().isBefore(round.getOpensOn())).findFirst()
+                .map(CampaignRound::getWinner).orElse(null);
+        List<SchoolCount> all = schoolStats(round);
+        return new Board(all.stream().filter(item -> !item.school().equals(OTHER_SCHOOL) && !item.school().equals(resting)).toList(),
+                countOf(all, OTHER_SCHOOL), resting, countOf(all, resting), all.stream().mapToLong(SchoolCount::count).sum());
+    }
+
+    private static long countOf(List<SchoolCount> all, String school) {
+        return all.stream().filter(item -> item.school().equals(school)).mapToLong(SchoolCount::count).sum();
     }
 
     /** Buổi chữa đề gần nhất còn chưa diễn ra; tuần đánh dấu nghỉ thì bỏ qua. */
@@ -124,11 +121,13 @@ public class CampaignService {
     /** Tuần của buổi chữa sắp tới. Bản nháp không tính, vì ngày trong đó chưa phải lời hẹn. */
     static Optional<CampaignRound> roundOfNextSession(List<CampaignRound> all, LocalDateTime now) {
         return all.stream().filter(round -> round.isPublished() && round.getSessionAt() != null && round.getSessionAt().isAfter(now))
-                .min(Comparator.comparing(CampaignRound::getSessionAt));
+                .min(Comparator.comparing(CampaignRound::getSessionAt).thenComparing(round -> round.getExamId() == null)
+                        .thenComparing(CampaignRound::getOpensOn));
     }
 
     public Round round(int week) {
-        return Round.from(openRound(week));
+        CampaignRound round = openRound(week);
+        return Round.from(round, board(round, opened(rounds.findAllByOrderByWeekDesc(), now())));
     }
 
     /**
@@ -144,8 +143,9 @@ public class CampaignService {
             throw AccountRules.badRequest("Bài gửi lên chưa đúng. Bạn tải lại trang rồi thử lại nhé.");
         }
         int answered = (int) answers.chars().filter(letter -> letter != '-').count();
-        if (answered < MIN_ANSWERED) {
-            throw AccountRules.badRequest("Bạn làm ít nhất " + MIN_ANSWERED + " câu để có Điểm giả sử nhé.");
+        int needed = Math.min(MIN_ANSWERED, questions.size());
+        if (answered < needed) {
+            throw AccountRules.badRequest("Bạn làm ít nhất " + needed + " câu rồi xem kết quả nhé.");
         }
         int correct = 0;
         for (int i = 0; i < questions.size(); i++) {
@@ -157,8 +157,8 @@ public class CampaignService {
         List<String> schools = schools(site.current().info().campaign());
         Optional<ClassView> classRoom = findClass(input.classCode(), round);
         String asked = input.school() == null ? "" : input.school().trim();
-        boolean listed = schools.contains(asked);
-        String typed = listed || asked.equals(OTHER_SCHOOL) ? null : schoolName(asked);
+        String known = SchoolNames.match(asked, schools);
+        String typed = known != null || asked.equals(OTHER_SCHOOL) ? null : schoolName(asked);
         String takesExam = input.takesExam() != null && TAKES_EXAM.contains(input.takesExam()) ? input.takesExam() : null;
         int seconds = Math.max(0, Math.min(input.seconds() == null ? 0 : input.seconds(), 86_400));
         jdbc.update("""
@@ -169,19 +169,21 @@ public class CampaignService {
                     correct = CASE WHEN EXCLUDED.answered > campaign_entries.answered THEN EXCLUDED.correct ELSE campaign_entries.correct END,
                     seconds = CASE WHEN EXCLUDED.answered > campaign_entries.answered THEN EXCLUDED.seconds ELSE campaign_entries.seconds END,
                     answered = GREATEST(EXCLUDED.answered, campaign_entries.answered),
+                    takes_exam = COALESCE(EXCLUDED.takes_exam, campaign_entries.takes_exam),
                     class_code = COALESCE(campaign_entries.class_code, EXCLUDED.class_code)""",
-                round.getWeek(), participant, listed ? asked : OTHER_SCHOOL, typed, takesExam, answers, answered, correct,
+                round.getWeek(), participant, known == null ? OTHER_SCHOOL : known, typed, takesExam, answers, answered, correct,
                 seconds, classRoom.map(ClassView::code).orElse(null), Timestamp.valueOf(now()));
         return receipt(round, participant);
     }
 
     private Receipt receipt(CampaignRound round, String participant) {
+        Board board = board(round, opened(rounds.findAllByOrderByWeekDesc(), now()));
         return jdbc.query("""
                 SELECT mine.school, mine.class_code, (SELECT count(*) FROM campaign_entries e WHERE e.week = mine.week
                         AND e.school = mine.school AND e.created_at <= mine.created_at) AS position
                 FROM campaign_entries mine WHERE mine.week = ? AND mine.participant = ?""",
                 (row, index) -> new Receipt(round.isCounting(now()), row.getString("school"), row.getLong("position"),
-                        findClass(row.getString("class_code"), round).orElse(null)),
+                        findClass(row.getString("class_code"), round).orElse(null), board),
                 round.getWeek(), participant).get(0);
     }
 
@@ -207,7 +209,8 @@ public class CampaignService {
     public ClassView createClass(ClassRequest input, String username) {
         List<String> schools = schools(site.current().info().campaign());
         String asked = input.school() == null ? "" : input.school().trim();
-        String school = schools.contains(asked) ? asked : schoolName(asked);
+        String known = SchoolNames.match(asked, schools);
+        String school = known == null ? schoolName(asked) : known;
         if (school == null || school.equals(OTHER_SCHOOL)) {
             throw AccountRules.badRequest("Bạn chọn hoặc gõ tên trường của lớp nhé.");
         }
@@ -269,11 +272,37 @@ public class CampaignService {
                 CLASS_GOAL, round.getWeek(), Timestamp.valueOf(round.closesAt()));
     }
 
-    List<SchoolStats> schoolStats(CampaignRound round) {
-        return jdbc.query("SELECT school, count(*) AS total FROM campaign_entries WHERE week = ? AND created_at < ? "
-                + "GROUP BY school ORDER BY total DESC, school",
-                (row, index) -> new SchoolStats(row.getString("school"), row.getLong("total")),
-                round.getWeek(), Timestamp.valueOf(round.closesAt()));
+    /** Số bạn của từng trường tới giờ khóa sổ. Tên học sinh tự gõ mà nay đã có trong danh sách thì cộng vào trường đó. */
+    List<SchoolCount> schoolStats(CampaignRound round) {
+        List<String> listed = schools(site.current().info().campaign());
+        Map<String, Long> totals = new HashMap<>();
+        jdbc.query("SELECT school, other_school, count(*) AS total FROM campaign_entries WHERE week = ? AND created_at < ? "
+                + "GROUP BY school, other_school", row -> {
+                    String known = SchoolNames.match(row.getString("other_school"), listed);
+                    totals.merge(known == null ? row.getString("school") : known, row.getLong("total"), Long::sum);
+                }, round.getWeek(), Timestamp.valueOf(round.closesAt()));
+        return ranked(totals);
+    }
+
+    /** Các tên tự gõ chưa nhận ra, gộp những cách viết giống nhau. Chỉ quản trị viên thấy, vì là chữ tự do. */
+    List<SchoolCount> otherSchoolStats(CampaignRound round) {
+        List<String> listed = schools(site.current().info().campaign());
+        Map<String, String> labels = new HashMap<>();
+        Map<String, Long> totals = new HashMap<>();
+        jdbc.query("SELECT other_school, count(*) AS total FROM campaign_entries WHERE week = ? AND created_at < ? "
+                + "AND other_school IS NOT NULL GROUP BY other_school ORDER BY total DESC, other_school", row -> {
+                    String typed = row.getString("other_school");
+                    if (SchoolNames.match(typed, listed) == null) {
+                        String key = SchoolNames.key(typed);
+                        totals.merge(labels.computeIfAbsent(key.isEmpty() ? typed : key, unused -> typed), row.getLong("total"), Long::sum);
+                    }
+                }, round.getWeek(), Timestamp.valueOf(round.closesAt()));
+        return ranked(totals);
+    }
+
+    private static List<SchoolCount> ranked(Map<String, Long> totals) {
+        return totals.entrySet().stream().map(item -> new SchoolCount(item.getKey(), item.getValue()))
+                .sorted(Comparator.comparing(SchoolCount::count).reversed().thenComparing(SchoolCount::school)).toList();
     }
 
     Optional<CampaignRound> currentRound() {
@@ -294,7 +323,7 @@ public class CampaignService {
     }
 
     static LocalDateTime defaultSession(CampaignRound round) {
-        return round.getOpensOn().plusDays(6).atTime(LocalTime.of(20, 0));
+        return round.closesAt().toLocalDate().atTime(20, 0);
     }
 
     static List<String> schools(Campaign settings) {

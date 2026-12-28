@@ -79,7 +79,7 @@ public class CampaignSeatService {
         jdbc.update("""
                 UPDATE campaign_seats s SET week = r.week, session_at = r.session_at FROM (
                     SELECT week, session_at FROM campaign_rounds WHERE published AND session_at > ?
-                    ORDER BY session_at LIMIT 1) r
+                    ORDER BY session_at, exam_id IS NULL, opens_on LIMIT 1) r
                 WHERE s.week = 0 AND s.session_at IS NULL""", now);
     }
 
