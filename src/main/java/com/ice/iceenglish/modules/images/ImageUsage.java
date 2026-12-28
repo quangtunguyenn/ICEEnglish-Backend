@@ -23,7 +23,7 @@ class ImageUsage {
             new Place("câu hỏi trong đề thi", """
                     SELECT 1 FROM questions
                     WHERE strpos(concat_ws(' ', content, opt_a, opt_b, opt_c, opt_d, explanation), ?) > 0"""),
-            new Place("chiến dịch hằng tuần", "SELECT 1 FROM campaign_rounds WHERE strpos(content, ?) > 0"));
+            new Place("chiến dịch", "SELECT 1 FROM campaign_rounds WHERE strpos(content, ?) > 0"));
 
     private final JdbcTemplate jdbc;
 

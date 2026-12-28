@@ -17,7 +17,7 @@ import java.time.LocalDateTime;
 import java.time.temporal.TemporalAdjusters;
 import java.util.UUID;
 
-/** Một tuần của chuỗi "Giả sử": tình huống trong video và bài học sinh làm trên website. */
+/** Một tập của chuỗi "Giả sử": tình huống trong video và bài học sinh làm trên website. {@code week} là số tập. */
 @Getter
 @Setter
 @NoArgsConstructor
@@ -27,7 +27,7 @@ public class CampaignRound {
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    /** Nút nổi bật ở trang kết quả: thi trọn đề, gặp thầy, mời cả lớp, gửi ba mẹ, vào lớp. */
+    /** Nút nổi bật ở trang kết quả: thi trọn đề, gặp thầy, rủ trường (CLASS), gửi ba mẹ, vào lớp. */
     public enum Button { EXAM, TEACHER, CLASS, PARENTS, JOIN }
 
     @Id
@@ -35,6 +35,10 @@ public class CampaignRound {
 
     @Column(name = "opens_on", nullable = false)
     private LocalDate opensOn;
+
+    /** Giờ khóa sổ đua trường, mỗi tập tự đặt. Bài vẫn mở để làm bù sau giờ này. */
+    @Column(name = "closes_at", nullable = false)
+    private LocalDateTime closesAt;
 
     @Column(nullable = false, length = 160)
     private String title;
@@ -61,7 +65,7 @@ public class CampaignRound {
     @Column(name = "main_button", nullable = false, length = 10)
     private String mainButton;
 
-    /** Buổi chữa đề; trống là tuần đó nghỉ. */
+    /** Buổi chữa chung; trống là tập đó không có buổi chữa. */
     @Column(name = "session_at")
     private LocalDateTime sessionAt;
 
@@ -77,7 +81,7 @@ public class CampaignRound {
     @Column(nullable = false)
     private boolean published;
 
-    /** Trường của tuần, do ICE công bố. */
+    /** Trường ICE tự chọn, ví dụ khi hai trường bằng nhau. Trống thì lấy trường đông nhất lúc khóa sổ. */
     @Column(length = 80)
     private String winner;
 
@@ -90,13 +94,13 @@ public class CampaignRound {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
-    /** Khóa sổ đua trường lúc 18:00 Chủ nhật, trước buổi chữa đề. Tập mở giữa tuần cũng khóa cùng Chủ nhật đó. */
-    public LocalDateTime closesAt() {
+    /** Giờ khóa sổ khi chưa ai đặt: 18:00 Chủ nhật kế tiếp. */
+    static LocalDateTime defaultClosing(LocalDate opensOn) {
         return opensOn.with(TemporalAdjusters.next(DayOfWeek.SUNDAY)).atTime(18, 0);
     }
 
     boolean isCounting(LocalDateTime now) {
-        return published && !now.toLocalDate().isBefore(opensOn) && now.isBefore(closesAt());
+        return published && !now.toLocalDate().isBefore(opensOn) && now.isBefore(closesAt);
     }
 
     Content readContent() {

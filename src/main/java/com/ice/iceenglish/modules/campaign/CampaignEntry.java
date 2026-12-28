@@ -14,8 +14,8 @@ import java.io.Serializable;
 import java.time.LocalDateTime;
 
 /**
- * Một lượt làm bài của tuần. Không có tên, số điện thoại hay địa chỉ mạng; {@code participant} chỉ là mã băm để
- * mỗi máy tính một lượt mỗi tuần. Đọc và ghi qua {@link CampaignService}.
+ * Một lượt làm bài của một tập. Không có tên, số điện thoại hay địa chỉ mạng; {@code participant} chỉ là mã băm để
+ * mỗi máy tính một lượt mỗi tập. Đọc và ghi qua {@link CampaignService}.
  */
 @Getter
 @NoArgsConstructor

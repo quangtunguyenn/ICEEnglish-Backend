@@ -26,7 +26,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class CampaignController {
 
-    // Cả lớp có thể cùng làm qua một mạng wifi của trường nên ngưỡng để rộng.
+    // Nhiều bạn có thể cùng làm qua một mạng wifi của trường nên ngưỡng để rộng.
     private static final int ENTRIES_PER_ADDRESS = 120;
     private static final int SEATS_PER_ADDRESS = 40;
 
@@ -55,17 +55,6 @@ public class CampaignController {
     public void askTeacher(@RequestBody TeacherQuestionRequest request, Authentication authentication, HttpServletRequest http) {
         limit("campaign", ENTRIES_PER_ADDRESS, http);
         service.askTeacher(request, name(authentication));
-    }
-
-    @PostMapping("/classes")
-    public ClassView createClass(@RequestBody ClassRequest request, Authentication authentication, HttpServletRequest http) {
-        limit("campaign", ENTRIES_PER_ADDRESS, http);
-        return service.createClass(request, name(authentication));
-    }
-
-    @GetMapping("/classes/{code}")
-    public ClassView classRoom(@PathVariable String code) {
-        return service.classRoom(code);
     }
 
     @PostMapping("/seats")

@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Giữ chỗ thi trọn đề và dự buổi chữa. Mã vé là chìa khóa mở đề của tuần, nên học sinh không cần tạo tài khoản và
+ * Giữ chỗ thi trọn đề và dự buổi chữa. Mã vé là chìa khóa mở đề của tập, nên học sinh không cần tạo tài khoản và
  * không bị chặn đúng lúc muốn thi.
  */
 @Service
@@ -50,7 +50,7 @@ public class CampaignSeatService {
         }
         String phone = AccountRules.phone(input.phone());
         LocalDateTime now = now();
-        // Vé đi theo buổi chữa sắp tới, không theo bài đang mở: tối Chủ nhật giữ chỗ là cho tuần sau.
+        // Vé đi theo buổi chữa sắp tới, không theo bài đang mở: khóa sổ rồi mà giữ chỗ là cho tập sau.
         CampaignRound round = CampaignService.roundOfNextSession(rounds.findAllByOrderByWeekDesc(), now).orElse(null);
         UUID id = UUID.randomUUID();
         jdbc.update("""
@@ -95,7 +95,7 @@ public class CampaignSeatService {
         Integer[] result = result(seat.attemptId());
         return new SeatView(seat.id(), seat.name(), seat.week(), seat.sessionAt(), sessionUrl(seat.sessionAt()),
                 exam == null ? null : exam.getId(), exam == null ? null : exam.getTitle(),
-                exam == null ? null : exam.getDurationMinutes(), round == null ? null : round.closesAt(),
+                exam == null ? null : exam.getDurationMinutes(), round == null ? null : round.getClosesAt(),
                 seat.attemptId() != null, result[0], result[1],
                 round == null ? null : round.getOpensOn());
     }
@@ -106,7 +106,7 @@ public class CampaignSeatService {
         jdbc.update("DELETE FROM campaign_seats WHERE id = ?", id);
     }
 
-    /** Vé mở được đề của tuần đó kể cả khi đề không mở cho khách. */
+    /** Vé mở được đề của tập đó kể cả khi đề không mở cho khách. */
     @Transactional(readOnly = true)
     public boolean opens(UUID ticket, UUID examId) {
         return ticket != null && !jdbc.queryForList("""
@@ -164,7 +164,7 @@ public class CampaignSeatService {
                 .stream().findFirst().orElseGet(() -> new Integer[2]);
     }
 
-    /** Phòng học dùng lại hằng tuần: tuần chưa điền thì lấy đường dẫn gần nhất trước đó. */
+    /** Phòng học dùng lại qua các tập: tập chưa điền thì lấy đường dẫn gần nhất trước đó. */
     private String sessionUrl(LocalDateTime sessionAt) {
         return sessionAt == null ? null : rounds.findAllByOrderByWeekDesc().stream()
                 .filter(round -> round.getSessionUrl() != null && !round.getOpensOn().isAfter(sessionAt.toLocalDate()))

@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -18,12 +19,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/** Bảng cài đặt tuần và các con số ICE cần cho buổi chữa đề, video thứ Tư và buổi họp số thứ Hai. */
+/** Cài đặt từng tập và các con số ICE cần cho buổi chữa chung, video tập sau và buổi họp số liệu. */
 @Service
 @RequiredArgsConstructor
 public class CampaignAdminService {
 
     private static final int MAX_WEEK = 60;
+    private static final int MAX_OPEN_DAYS = 60;
     private static final int MAX_QUESTIONS = 40;
     private static final int MAX_CONTENT = 300_000;
 
@@ -48,7 +50,7 @@ public class CampaignAdminService {
         return toAdmin(saved);
     }
 
-    /** Nạp lịch từ tệp: thêm tuần mới, điền tuần còn trống, không đụng vào tuần đã duyệt đăng. */
+    /** Nạp lịch từ tệp: thêm tập mới, điền tập còn trống, không đụng vào tập đã duyệt đăng. */
     @Transactional
     public ImportResult importRounds(List<RoundRequest> input) {
         if (input == null || input.isEmpty() || input.size() > MAX_WEEK
@@ -68,7 +70,7 @@ public class CampaignAdminService {
             try {
                 apply(round, item);
             } catch (ResponseStatusException wrong) {
-                throw AccountRules.badRequest("Tuần " + item.week() + ": " + wrong.getReason());
+                throw AccountRules.badRequest("Tập " + item.week() + ": " + wrong.getReason());
             }
             round.setPublished(false);
             rounds.save(round);
@@ -87,7 +89,7 @@ public class CampaignAdminService {
         Long entries = jdbc.queryForObject("SELECT count(*) FROM campaign_entries WHERE week = ?", Long.class, week);
         if (entries != null && entries > 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Tuần này đã có " + entries + " bạn làm bài nên không xóa được. Bạn có thể bỏ duyệt để ẩn đi.");
+                    "Tập này đã có " + entries + " bạn làm bài nên không xóa được. Bạn có thể bỏ duyệt để ẩn đi.");
         }
         rounds.deleteById(week);
         campaign.evictView();
@@ -95,7 +97,7 @@ public class CampaignAdminService {
 
     private static CampaignRound newRound(int week) {
         if (week < 0 || week > MAX_WEEK) {
-            throw AccountRules.badRequest("Số tuần từ 0 đến " + MAX_WEEK + ".");
+            throw AccountRules.badRequest("Số tập từ 0 đến " + MAX_WEEK + ".");
         }
         CampaignRound round = new CampaignRound();
         round.setWeek(week);
@@ -107,6 +109,11 @@ public class CampaignAdminService {
             throw AccountRules.badRequest("Chọn ngày mở bài.");
         }
         round.setOpensOn(input.opensOn());
+        LocalDateTime closesAt = input.closesAt() == null ? CampaignRound.defaultClosing(input.opensOn()) : input.closesAt();
+        if (!closesAt.isAfter(input.opensOn().atStartOfDay()) || closesAt.isAfter(input.opensOn().plusDays(MAX_OPEN_DAYS).atStartOfDay())) {
+            throw AccountRules.badRequest("Giờ khóa sổ phải sau ngày mở bài và không quá " + MAX_OPEN_DAYS + " ngày.");
+        }
+        round.setClosesAt(closesAt);
         round.setTitle(required(input.title(), 160, "Tên tập"));
         round.setTopic(text(input.topic(), 120, "Kiến thức đi kèm"));
         round.setSource(text(input.source(), 160, "Tên đề và nguồn"));
@@ -118,7 +125,7 @@ public class CampaignAdminService {
         }
         round.writeContent(content);
         if (round.getContent().length() > MAX_CONTENT) {
-            throw AccountRules.badRequest("Bài của tuần dài quá. Bạn rút bớt bài đọc nhé.");
+            throw AccountRules.badRequest("Bài của tập dài quá. Bạn rút bớt bài đọc nhé.");
         }
         int minutes = input.minutes() == null ? Math.max(1, content.questions().size()) : input.minutes();
         if (minutes < 1 || minutes > 120) {
@@ -127,8 +134,8 @@ public class CampaignAdminService {
         round.setMinutes(minutes);
         round.setInviteLine(text(input.inviteLine(), 240, "Dòng lời mời"));
         round.setMainButton(button(input.mainButton()));
-        round.setSessionAt(Boolean.TRUE.equals(input.noSession()) ? null
-                : input.sessionAt() == null ? CampaignService.defaultSession(round) : input.sessionAt());
+        // Buổi chữa chung chỉ có khi ICE đặt giờ, để không hứa một buổi chưa chắc diễn ra.
+        round.setSessionAt(Boolean.TRUE.equals(input.noSession()) ? null : input.sessionAt());
         round.setSessionUrl(sessionUrl(input.sessionUrl()));
         if (input.examId() != null && !exams.existsById(input.examId())) {
             throw AccountRules.badRequest("Không tìm thấy đề thi trọn vừa chọn.");
@@ -136,7 +143,7 @@ public class CampaignAdminService {
         round.setExamId(input.examId());
         round.setVideoUrl(SiteSettingsService.videoUrl(input.videoUrl()));
         round.setPublished(Boolean.TRUE.equals(input.published()));
-        round.setWinner(text(input.winner(), 80, "Trường của tuần"));
+        round.setWinner(text(input.winner(), 80, "Trường được vinh danh"));
         round.setUpdatedAt(campaign.now());
         if (started) {
             regrade(round, content);
@@ -213,7 +220,7 @@ public class CampaignAdminService {
 
     private static AdminRound toAdmin(CampaignRound r) {
         Content content = r.readContent();
-        return new AdminRound(r.getWeek(), r.getOpensOn(), r.closesAt(), r.getTitle(), r.getTopic(), r.getSource(),
+        return new AdminRound(r.getWeek(), r.getOpensOn(), r.getClosesAt(), r.getTitle(), r.getTopic(), r.getSource(),
                 r.getMinutes(), content.questions(), content.passages(), r.getInviteLine(), r.getMainButton(),
                 r.getSessionAt(), r.getSessionUrl(), r.getExamId(), r.getVideoUrl(), r.isPublished(), r.getWinner());
     }
@@ -223,7 +230,7 @@ public class CampaignAdminService {
     @Transactional(readOnly = true)
     public RoundStats stats(int week) {
         CampaignRound round = rounds.findById(week)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Chưa có tuần này."));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Chưa có tập này."));
         Map<String, Long> takesExam = new LinkedHashMap<>();
         jdbc.query("SELECT takes_exam, count(*) AS total FROM campaign_entries WHERE week = ? AND takes_exam IS NOT NULL "
                 + "GROUP BY takes_exam", row -> { takesExam.put(row.getString(1), row.getLong(2)); }, week);
@@ -231,8 +238,9 @@ public class CampaignAdminService {
                 SELECT school, teacher_question, created_at FROM campaign_entries WHERE week = ? AND teacher_question IS NOT NULL
                 ORDER BY created_at DESC LIMIT 100""", (row, index) -> new TeacherQuestion(row.getString("school"),
                 row.getString("teacher_question"), row.getTimestamp("created_at").toLocalDateTime()), week);
-        return new RoundStats(week, campaign.schoolStats(round), campaign.otherSchoolStats(round), takesExam, questionStats(round),
-                campaign.classStats(round), asked, examStats(week));
+        CampaignService.Standing standing = campaign.standing(round);
+        return new RoundStats(week, standing.counts(), campaign.otherSchoolStats(round), standing.resting(), standing.winner(),
+                takesExam, questionStats(round), asked, examStats(week));
     }
 
     private List<QuestionStats> questionStats(CampaignRound round) {
@@ -252,7 +260,7 @@ public class CampaignAdminService {
         return stats;
     }
 
-    /** Bài thi trọn đề của các bạn giữ chỗ, để thầy biết tối Chủ nhật nên chữa câu nào trước. */
+    /** Bài thi trọn đề của các bạn giữ chỗ, để thầy biết nên chữa câu nào trước. */
     private List<QuestionStats> examStats(int week) {
         return jdbc.query("""
                 SELECT q.id, q.correct_opt, p.order_index AS part, q.order_index AS number,
@@ -278,7 +286,7 @@ public class CampaignAdminService {
         return new QuestionStats(number, answer.trim(), Arrays.stream(picks).boxed().toList(), total - right, total);
     }
 
-    /** Tuần tính từ ngày mở tới trước ngày mở của tuần sau. Học viên là đơn ghi danh đã nhận tiền trong tuần. */
+    /** Mỗi tập tính từ ngày mở tới trước ngày mở của tập sau. Học viên là đơn ghi danh đã nhận tiền trong thời gian đó. */
     @Transactional(readOnly = true)
     public List<ReportRow> report() {
         return jdbc.query("""
@@ -289,14 +297,13 @@ public class CampaignAdminService {
                     (SELECT COALESCE(sum(total), 0) FROM daily_events e WHERE e.name = 'visit' AND e.day >= w.opens_on AND e.day < w.ends_on) AS visits,
                     (SELECT COALESCE(sum(total), 0) FROM daily_events e WHERE e.name = 'week_started' AND e.day >= w.opens_on AND e.day < w.ends_on) AS started,
                     (SELECT count(*) FROM campaign_entries e WHERE e.week = w.week) AS scored,
-                    (SELECT count(*) FROM campaign_classes c WHERE c.created_at >= w.opens_on AND c.created_at < w.ends_on) AS classes,
                     (SELECT count(DISTINCT s.phone) FROM campaign_seats s WHERE s.week = w.week) AS seats,
                     (SELECT count(DISTINCT s.phone) FROM campaign_seats s WHERE s.week = w.week AND s.attended) AS attended,
                     (SELECT count(*) FROM enrollments n WHERE n.status = 'PAID' AND n.created_at >= w.opens_on AND n.created_at < w.ends_on) AS students
                 FROM weeks w WHERE w.published AND w.opens_on <= ? ORDER BY w.opens_on DESC""",
                 (row, index) -> new ReportRow(row.getInt("week"), row.getDate("opens_on").toLocalDate(), row.getString("title"),
                         (Integer) row.getObject("video_views"), row.getLong("visits"), row.getLong("started"),
-                        row.getLong("scored"), row.getLong("classes"), row.getLong("seats"), row.getLong("attended"),
+                        row.getLong("scored"), row.getLong("seats"), row.getLong("attended"),
                         row.getLong("students"), row.getString("fix_note")),
                 java.sql.Date.valueOf(campaign.now().toLocalDate()));
     }

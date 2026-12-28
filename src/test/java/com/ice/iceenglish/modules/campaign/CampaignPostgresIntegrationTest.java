@@ -177,8 +177,8 @@ class CampaignPostgresIntegrationTest {
     void everySchoolIsRankedByHowManyStudentsJoinedTheEpisode() throws Exception {
         save(1, round("2026-12-28", 5));
         assertEquals(new CampaignDtos.Board(List.of(), 0, null, 0, 0), board());
-        entries(1, "Trường khác", 4, null);
-        entries(1, "Dĩ An", 2, null);
+        entries(1, "Trường khác", 4);
+        entries(1, "Dĩ An", 2);
         // Trường ngoài năm trường của video vẫn có tên trên bảng, gõ kiểu nào cũng về một mối.
         answer(1, device(), "thpt ben cat", "CCCCC").andExpect(jsonPath("$.school").value("Bến Cát"));
         answer(1, device(), "Trường THPT Bến Cát", "CCCCC").andExpect(jsonPath("$.position").value(2));
@@ -221,7 +221,7 @@ class CampaignPostgresIntegrationTest {
         at("2026-12-30T09:00");
         assertEquals(24, service.view().current().week());
         assertEquals(java.time.LocalDateTime.parse("2027-01-03T18:00"), service.view().current().closesAt());
-        assertEquals(java.time.LocalDateTime.parse("2027-01-03T20:00"), service.view().nextSessionAt());
+        assertNull(service.view().nextSessionAt(), "Chưa đặt giờ chữa chung thì không hứa buổi nào");
         answer(1, device(), "Dĩ An", "CCCCC").andExpect(jsonPath("$.counted").value(true));
         answer(24, device(), "Dĩ An", "CCC").andExpect(jsonPath("$.counted").value(true)).andExpect(jsonPath("$.board.total").value(1));
     }
@@ -270,8 +270,8 @@ class CampaignPostgresIntegrationTest {
         Map<String, Object> draft = round("2027-01-11", 5);
         draft.put("published", false);
         save(3, draft);
-        entries(2, "Dĩ An", 35, null);
-        entries(2, "Nguyễn Trãi", 31, null);
+        entries(2, "Dĩ An", 35);
+        entries(2, "Nguyễn Trãi", 31);
         CampaignDtos.View view = service.view();
         assertEquals(2, view.current().week());
         assertEquals(new CampaignDtos.Board(List.of(new CampaignDtos.SchoolCount("Nguyễn Trãi", 31)), 0, "Dĩ An", 35, 66), view.current().board());
@@ -281,26 +281,58 @@ class CampaignPostgresIntegrationTest {
     }
 
     @Test
-    void classmatesShareOneLinkAndTheTwentiethStudentUnlocksTheSession() throws Exception {
-        save(1, round("2026-12-28", 5));
-        String device = device();
-        answer(1, device, "Dĩ An", "CCCCC").andExpect(status().isOk());
-        JsonNode room = createClass("Dĩ An", "lớp 12 a5", device);
-        String code = room.get("code").asText();
-        assertEquals("12A5", room.get("name").asText());
-        assertEquals(1, room.get("count").asInt(), "Bạn tạo link được tính vào lớp");
-        assertEquals(code, createClass("Dĩ An", "12A5", device()).get("code").asText());
-        assertNotEquals(code, createClass("Nguyễn Trãi", "12A5", device()).get("code").asText());
+    void eachEpisodeChoosesItsOwnClosingTimeAndItCanBeMoved() throws Exception {
+        Map<String, Object> week = round("2026-12-28", 5);
+        week.put("closesAt", "2026-12-30T21:30:00");
+        save(1, week);
+        at("2026-12-30T21:29");
+        signInAdmin();
+        answer(1, device(), "Dĩ An", "CCCCC").andExpect(jsonPath("$.counted").value(true));
+        at("2026-12-30T21:30");
+        answer(1, device(), "Dĩ An", "CCCCC").andExpect(jsonPath("$.counted").value(false)).andExpect(jsonPath("$.board.total").value(1));
+        // Gia hạn thì các bạn làm trong khoảng đó được tính luôn.
+        week.put("closesAt", "2027-01-05T22:00:00");
+        save(1, week);
+        assertTrue(service.view().counting());
+        assertEquals(2, board().total());
+        for (String wrong : List.of("2026-12-27T18:00:00", "2026-12-28T00:00:00", "2027-06-01T00:00:00")) {
+            week.put("closesAt", wrong);
+            asAdmin(put("/api/v1/admin/campaign/rounds/1"), week).andExpect(status().isBadRequest());
+        }
+    }
 
-        entries(1, "Dĩ An", 18, code);
-        mvc.perform(get("/api/v1/campaign/classes/" + code)).andExpect(jsonPath("$.count").value(19))
-                .andExpect(jsonPath("$.place").value(org.hamcrest.Matchers.nullValue()));
-        mvc.perform(json(post("/api/v1/campaign/entries"), Map.of("week", 1, "device", device(), "school", "Dĩ An",
-                "answers", "CCCCC", "classCode", code))).andExpect(jsonPath("$.classRoom.count").value(20))
-                .andExpect(jsonPath("$.classRoom.place").value(1));
-        assertFalse(stats(1).get("classes").get(0).get("reachedAt").isNull());
-        mvc.perform(get("/api/v1/campaign/classes/khongco1")).andExpect(status().isNotFound());
-        mvc.perform(json(post("/api/v1/campaign/classes"), Map.of("school", "Dĩ An", "name", "<script>"))).andExpect(status().isBadRequest());
+    @Test
+    void theBusiestSchoolIsHonouredAtClosingAndGoesOnAirNextEpisode() throws Exception {
+        save(1, round("2026-12-28", 5));
+        Map<String, Object> second = round("2027-01-04", 5);
+        second.put("closesAt", "2027-01-08T20:00:00");
+        save(2, second);
+        entries(1, "Trường khác", 9);
+        entries(1, "Dĩ An", 3);
+        entries(1, "Nguyễn Trãi", 2);
+        assertNull(service.view().current().winner(), "Chưa khóa sổ thì chưa có trường thắng");
+        at("2027-01-03T18:00");
+        service.evictView();
+        assertEquals("Dĩ An", service.view().current().winner());
+
+        at("2027-01-04T06:00");
+        signInAdmin();
+        entries(2, "Dĩ An", 8);
+        entries(2, "Nguyễn Trãi", 4);
+        entries(2, "Bến Cát", 4);
+        CampaignDtos.Board board = board();
+        assertEquals("Dĩ An", board.resting(), "Trường vừa thắng lên sóng, nhường bảng xếp hạng cho trường khác");
+        assertEquals("Dĩ An", service.view().past().get(0).winner());
+        at("2027-01-08T20:00");
+        signInAdmin();
+        service.evictView();
+        assertNull(service.view().current().winner(), "Hai trường bằng nhau thì chờ ICE chọn");
+        assertTrue(stats(2).get("winner").isNull());
+        assertEquals("Dĩ An", stats(2).get("resting").asText());
+        second.put("winner", "Bến Cát");
+        save(2, second);
+        assertEquals("Bến Cát", service.view().current().winner());
+        assertEquals("Bến Cát", stats(2).get("winner").asText());
     }
 
     @Test
@@ -313,6 +345,7 @@ class CampaignPostgresIntegrationTest {
         UUID exam = privateExam();
         Map<String, Object> next = round("2027-01-04", 5);
         next.put("examId", exam.toString());
+        next.put("sessionAt", "2027-01-10T20:00:00");
         next.put("published", false);
         save(2, next);
         assertNull(service.view().nextSessionAt(), "Ngày trong bản nháp chưa phải lời hẹn");
@@ -338,6 +371,7 @@ class CampaignPostgresIntegrationTest {
         UUID exam = privateExam();
         Map<String, Object> week = round("2026-12-28", 5);
         week.put("examId", exam.toString());
+        week.put("sessionAt", "2027-01-03T20:00:00");
         week.put("sessionUrl", "https://meet.google.com/abc-defg-hij");
         save(1, week);
         assertFalse(mvc.perform(get("/api/v1/campaign")).andReturn().getResponse().getContentAsString().contains("meet.google.com"));
@@ -482,10 +516,10 @@ class CampaignPostgresIntegrationTest {
         return ((List<Map<String, Object>>) round.get("questions")).get(index);
     }
 
-    private void entries(int week, String school, int count, String classCode) {
+    private void entries(int week, String school, int count) {
         for (int i = 0; i < count; i++) {
-            jdbc.update("INSERT INTO campaign_entries (week, participant, school, answers, answered, correct, seconds, class_code, created_at) "
-                    + "VALUES (?, ?, ?, 'CCCCC', 5, 5, 60, ?, ?)", week, device(), school, classCode, NOW.get());
+            jdbc.update("INSERT INTO campaign_entries (week, participant, school, answers, answered, correct, seconds, created_at) "
+                    + "VALUES (?, ?, ?, 'CCCCC', 5, 5, 60, ?)", week, device(), school, NOW.get());
         }
     }
 
@@ -512,11 +546,6 @@ class CampaignPostgresIntegrationTest {
 
     private JsonNode stats(int week) throws Exception {
         return body(mvc.perform(get("/api/v1/admin/campaign/rounds/" + week + "/stats").header("Authorization", "Bearer " + admin))
-                .andExpect(status().isOk()));
-    }
-
-    private JsonNode createClass(String school, String name, String device) throws Exception {
-        return body(mvc.perform(json(post("/api/v1/campaign/classes"), Map.of("school", school, "name", name, "week", 1, "device", device)))
                 .andExpect(status().isOk()));
     }
 
