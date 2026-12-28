@@ -253,6 +253,36 @@ class CampaignPostgresIntegrationTest {
     }
 
     @Test
+    void seatFollowsTheNextSessionEvenWhenItIsTakenBeforeTheScheduleIsReady() throws Exception {
+        Map<String, Object> form = Map.of("name", "Minh Anh", "phone", "0901234567", "consent", true);
+        String early = body(mvc.perform(json(post("/api/v1/campaign/seats"), form)).andExpect(status().isCreated())).get("id").asText();
+        mvc.perform(get("/api/v1/campaign/seats/" + early)).andExpect(jsonPath("$.week").value(0))
+                .andExpect(jsonPath("$.sessionAt").value(org.hamcrest.Matchers.nullValue()));
+
+        UUID exam = privateExam();
+        Map<String, Object> next = round("2027-01-04", 5);
+        next.put("examId", exam.toString());
+        next.put("published", false);
+        save(2, next);
+        assertNull(service.view().nextSessionAt(), "Ngày trong bản nháp chưa phải lời hẹn");
+        next.put("published", true);
+        save(2, next);
+        mvc.perform(get("/api/v1/campaign/seats/" + early)).andExpect(jsonPath("$.week").value(2))
+                .andExpect(jsonPath("$.sessionAt").value(org.hamcrest.Matchers.startsWith("2027-01-10T20:00")))
+                .andExpect(jsonPath("$.examId").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.examOpensOn").value("2027-01-04"));
+        String start = "/api/v1/guest/exams/" + exam + "/start";
+        mvc.perform(post(start).header("X-Seat", early)).andExpect(status().isForbidden());
+
+        next.put("sessionAt", "2027-01-09T19:30:00");
+        save(2, next);
+        mvc.perform(get("/api/v1/campaign/seats/" + early)).andExpect(jsonPath("$.sessionAt").value(org.hamcrest.Matchers.startsWith("2027-01-09T19:30")));
+        at("2027-01-04T06:00");
+        mvc.perform(get("/api/v1/campaign/seats/" + early)).andExpect(jsonPath("$.examId").value(exam.toString()));
+        mvc.perform(post(start).header("X-Seat", early)).andExpect(status().isOk());
+    }
+
+    @Test
     void seatNeedsConsentAndOpensTheWeeklyExamOnlyWithItsTicket() throws Exception {
         UUID exam = privateExam();
         Map<String, Object> week = round("2026-12-28", 5);

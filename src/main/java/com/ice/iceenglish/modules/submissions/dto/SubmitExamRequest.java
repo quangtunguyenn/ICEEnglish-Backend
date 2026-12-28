@@ -11,7 +11,7 @@ public class SubmitExamRequest {
     @JsonProperty("exam_id")
     private UUID examId;
     private List<UserAnswerDto> answers;
-    /** Accepted for compatibility with older clients; server ignores client-reported part durations. */
+    /** Thời gian thật sự ngồi làm, trừ lúc rời trang. Chỉ dùng để giảm số máy chủ đo, xem ReportedPartTimes. */
     private List<PartTimeLogDto> partLogs;
 
     @Data

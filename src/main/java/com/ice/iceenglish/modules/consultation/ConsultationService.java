@@ -41,14 +41,10 @@ public class ConsultationService {
                 || input.targetGrade().compareTo(BigDecimal.TEN) > 0) {
             throw badRequest("targetGrade must be between 0 and 10");
         }
-        if (input.phoneNumberRequest() == null || input.phoneNumberRequest().isBlank()
-                || input.phoneNumberRequest().trim().length() > 30) {
-            throw badRequest("phoneNumberRequest is required and must be at most 30 characters");
-        }
+        String phone = AccountRules.callablePhone(input.phoneNumberRequest());
 
         LocalDateTime now = LocalDateTime.now(serverClock);
         String fullname = input.studentFullname().trim();
-        String phone = input.phoneNumberRequest().trim();
         // Bấm gửi nhiều lần hoặc mạng chập chờn chỉ cập nhật đăng ký vừa tạo, không sinh thêm dòng trùng.
         ConsultationRequest request = repository
                 .findFirstByPhoneNumberRequestAndStudentFullnameIgnoreCaseAndStatusAndDateRequestGreaterThanEqualOrderByDateRequestDesc(

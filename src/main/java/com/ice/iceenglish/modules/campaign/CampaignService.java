@@ -118,8 +118,13 @@ public class CampaignService {
 
     /** Buổi chữa đề gần nhất còn chưa diễn ra; tuần đánh dấu nghỉ thì bỏ qua. */
     static LocalDateTime nextSession(List<CampaignRound> all, LocalDateTime now) {
-        return all.stream().map(CampaignRound::getSessionAt).filter(at -> at != null && at.isAfter(now))
-                .min(Comparator.naturalOrder()).orElse(null);
+        return roundOfNextSession(all, now).map(CampaignRound::getSessionAt).orElse(null);
+    }
+
+    /** Tuần của buổi chữa sắp tới. Bản nháp không tính, vì ngày trong đó chưa phải lời hẹn. */
+    static Optional<CampaignRound> roundOfNextSession(List<CampaignRound> all, LocalDateTime now) {
+        return all.stream().filter(round -> round.isPublished() && round.getSessionAt() != null && round.getSessionAt().isAfter(now))
+                .min(Comparator.comparing(CampaignRound::getSessionAt));
     }
 
     public Round round(int week) {

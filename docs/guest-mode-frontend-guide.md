@@ -112,7 +112,7 @@ Content-Type: application/json
 
 `selectedOpt` là `A`, `B`, `C`, `D` hoặc `null`. Mỗi câu chỉ gửi một lần; câu không gửi được tính là bỏ trống. Backend từ chối câu không thuộc đề hoặc đáp án sai định dạng.
 
-Response dùng cùng DTO kết quả như học sinh: `examId`, `examTitle`, tổng số câu, đúng/sai, `score`, `startedAt`, `submittedAt`, `parts`, `partTimeLogs`, `partTranslations`, `details` (các lựa chọn, đáp án đã chọn, đáp án đúng, lời giải, v.v.). Điểm = số câu đúng × 0,25. `submissionId` trong **response kết quả là null** vì không có bản ghi DB; tiếp tục dùng mã từ response bắt đầu nếu cần request lại. Khách luôn xem được đáp án và lời giải sau khi nộp.
+Response dùng cùng DTO kết quả như học sinh: `examId`, `examTitle`, tổng số câu, đúng/sai, `score`, `startedAt`, `submittedAt`, `parts`, `partTimeLogs`, `partTranslations`, `details` (các lựa chọn, đáp án đã chọn, đáp án đúng, lời giải, v.v.). Điểm = số câu đúng × 10 / tổng số câu. `submissionId` trong **response kết quả là null** vì không có bản ghi DB; tiếp tục dùng mã từ response bắt đầu nếu cần request lại. Khách luôn xem được đáp án và lời giải sau khi nộp.
 
 Nếu gửi lại trong cùng phiên, backend trả kết quả lần nộp đầu, kể cả body mới khác; dùng để xử lý lỗi mạng. `GET /api/v1/guest/exams/{examId}/answer-url` kèm header phiên trả URL đáp án sau khi nộp nếu đề có URL; trước khi nộp trả `403`, không có URL trả `404`. Video liên quan ngoài chuyên đề mẫu không xuất hiện trong kết quả để tránh lộ URL.
 

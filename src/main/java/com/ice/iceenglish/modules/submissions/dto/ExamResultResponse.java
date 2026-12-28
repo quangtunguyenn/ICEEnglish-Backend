@@ -14,10 +14,11 @@ public class ExamResultResponse {
     private UUID submissionId;
     private UUID examId;
     private String examTitle;
+    private String mode;
     private Integer totalQuestions;
     private Integer totalCorrect;
     private Integer totalIncorrect;
-    private Double score; // Điểm số: mỗi câu đúng được 0.25 điểm
+    private Double score; // Thang 10, theo tỉ lệ câu đúng
     private OffsetDateTime startedAt;
     private OffsetDateTime submittedAt;
     private List<PartTimeLogDto> partTimeLogs;

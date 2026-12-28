@@ -191,7 +191,12 @@ public class EnrollmentService {
                 accounts.askToVerifyEmail(user);
             }
         }
-        return new Confirmation(Row.from(enrollment), user != null && notActivated(user) ? accounts.issueActivation(user) : null);
+        if (user == null || !notActivated(user)) {
+            return new Confirmation(Row.from(enrollment), null, false);
+        }
+        String sendTo = user.getEmail() == null ? enrollment.getEmail() : user.getEmail();
+        return new Confirmation(Row.from(enrollment), accounts.issueActivation(user, sendTo),
+                sendTo != null && user.getEmail() == null);
     }
 
     @Transactional

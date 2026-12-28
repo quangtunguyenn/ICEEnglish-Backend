@@ -71,7 +71,7 @@ public final class CampaignDtos {
 
     public record SeatView(UUID id, String name, int week, LocalDateTime sessionAt, String sessionUrl, UUID examId,
             String examTitle, Integer examMinutes, LocalDateTime examClosesAt, boolean examStarted, Integer examCorrect,
-            Integer examTotal) {
+            Integer examTotal, LocalDate examOpensOn) {
     }
 
     /* ── Quản trị ── */

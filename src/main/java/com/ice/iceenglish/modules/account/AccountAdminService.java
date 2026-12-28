@@ -188,15 +188,23 @@ public class AccountAdminService {
 
     /** Gửi thư kích hoạt với một đường dẫn riêng, rồi trả về đường dẫn khác cho quản trị viên. */
     public IssuedLink issueActivation(User user) {
-        if (user.getEmail() != null && mailer.isEnabled()) {
+        return issueActivation(user, user.getEmail());
+    }
+
+    /** `sendTo` khác email của tài khoản khi email đó đã thuộc về một tài khoản khác. */
+    public IssuedLink issueActivation(User user, String sendTo) {
+        if (sendTo != null && mailer.isEnabled()) {
             String token = links.issue(Purpose.ACTIVATE, user.getId(), user.getEmail(), AccountService.INVITE_VALID);
             boolean teacher = "TEACHER".equals(user.getRole());
-            mailer.send(user.getEmail(), Mail.about(teacher ? "Tài khoản giảng viên ICE English" : "Tài khoản học viên ICE English")
+            boolean separate = !sendTo.equals(user.getEmail());
+            mailer.send(sendTo, Mail.about(teacher ? "Tài khoản giảng viên ICE English" : "Tài khoản học viên ICE English")
                     .title("Chào " + user.getFullName() + "!")
                     .paragraph(teacher
                             ? "ICE đã mở tài khoản giảng viên cho bạn. Bấm nút dưới đây để chọn tên đăng nhập và mật khẩu."
                             : "Bạn đã là học viên ICE Masterclass. Bấm nút dưới đây để chọn tên đăng nhập và mật khẩu, "
-                                    + "rồi mở toàn bộ đề, từ vựng và bài đọc.")
+                                    + "rồi mở toàn bộ đề, từ vựng và bài đọc."
+                                    + (separate ? " Email này đã có một tài khoản miễn phí từ trước, nên bạn đăng nhập vào lớp "
+                                            + "bằng tên đăng nhập sắp chọn, không phải bằng email." : ""))
                     .button("Kích hoạt tài khoản", accounts.linkUrl(token))
                     .small("Đường dẫn dùng được một lần, trong 30 ngày.").build(), Mailer.Priority.ESSENTIAL);
         }

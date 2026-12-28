@@ -212,7 +212,7 @@ Theo dõi: `hikaricp_connections_pending`, p95/p99 theo endpoint, CPU backend/DB
 | # | Thay đổi | Vị trí |
 |---|---|---|
 | 1 | Tắt `show-sql`, bật JDBC batch (`batch_size=50`, `order_inserts/updates`), Hikari pool 30 (đổi bằng `DB_POOL_MAX_SIZE`, `DB_POOL_MIN_IDLE`), timeout chờ kết nối 20 s, nén JSON | `application.properties` |
-| 2 | Ân hạn nộp bài `app.exam.submit-grace-seconds=30` (chỉ áp dụng cho `submitExam`; `startExam`/`trackPartTime` giữ nguyên) | `SubmissionService.submitExam` |
+| 2 | Ân hạn nộp bài `app.exam.submit-grace-seconds=180` (chỉ áp dụng cho `submitExam`; `startExam`/`trackPartTime` giữ nguyên) | `SubmissionService.submitExam` |
 | 3 | Nộp lặp trả lại kết quả đã chấm (không chấm/ghi lại) thay vì lỗi "đã được nộp" | `SubmissionService.submitExam` |
 | 4 | Câu hỏi nạp kèm part + video liên quan bằng JOIN FETCH, tách 2 truy vấn thay cho `OR` trên join; bỏ truy vấn `findAllById` video | `QuestionRepository.findAllWithDetailsByExamId`, `submitExam` |
 | 5 | `startExam`: đếm câu bằng `COUNT`, nạp exam kèm parts 1 truy vấn, dùng chính dòng user đã khoá để kiểm tra role (bỏ 1 truy vấn) | `SubmissionService.startExam`, `QuestionRepository.countAllByExamId` |
@@ -229,7 +229,7 @@ Chưa áp dụng (cố ý, để tránh đổi hành vi đang ổn định): ph�
 - Hibernate sẽ tạo index khi khởi động (`ddl-auto=update`). Với bảng lớn, nên chạy `V2__Add_performance_indexes.sql` thủ công ngoài giờ cao điểm.
 - Pool 30 kết nối × số instance phải nhỏ hơn `max_connections` của PostgreSQL (mặc định 100).
 - Role mới của user có hiệu lực tối đa sau 60 s (cache filter).
-- Quá hạn nộp bài hiện là `thời lượng + 30 s`; chỉnh bằng `app.exam.submit-grace-seconds`.
+- Quá hạn nộp bài hiện là `thời lượng + 180 s`; chỉnh bằng `app.exam.submit-grace-seconds`.
 
 ## 11. Cache (đã áp dụng)
 

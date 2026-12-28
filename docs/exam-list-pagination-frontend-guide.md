@@ -62,7 +62,7 @@ Each paginated item contains:
   there is no submitted attempt
 
 For non-student accounts, `attempted` and `latestScore` are `null`. Score values
-use the existing backend scale and calculation (`totalCorrect * 0.25`).
+use the existing backend scale and calculation (`totalCorrect * 10 / totalQuestions`).
 Do not request `/submissions/practice/{examId}/latest-score` once per exam to
 populate the paginated list; use these item fields instead. A `null`
 `latestScore` means no submitted score, not a failed score request.

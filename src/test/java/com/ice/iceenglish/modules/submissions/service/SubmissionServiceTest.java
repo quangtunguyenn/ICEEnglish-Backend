@@ -146,7 +146,7 @@ class SubmissionServiceTest {
         assertEquals(7, progress.practicedExamCount());
         assertEquals(0, progress.mockExamCount());
         assertEquals(2, progress.submissionsThisWeek());
-        assertEquals(0.5, progress.recent().get(0).score());
+        assertEquals(5.0, progress.recent().get(0).score());
         assertEquals("Practice", progress.recent().get(0).examTitle());
         assertEquals(1, progress.inProgress().size());
         assertEquals("GENERAL_EXAM", progress.inProgress().get(0).mode());
@@ -185,6 +185,38 @@ class SubmissionServiceTest {
     }
 
     @Test
+    void scoreIsOutOfTenWhateverTheNumberOfQuestions() {
+        assertEquals(10, ExamResultAssembler.score(6, 6));
+        assertEquals(8.25, ExamResultAssembler.score(33, 40));
+        assertEquals(3.33, ExamResultAssembler.score(1, 3));
+        assertEquals(10, ExamResultAssembler.score(50, 50));
+        assertEquals(0, ExamResultAssembler.score(0, 0));
+        assertEquals(0, ExamResultAssembler.score(null, null));
+    }
+
+    @Test
+    void studentsSeeTheAnswersOfAnExamThatIsOpenToGuests() {
+        exam.setAnswersRevealed(false);
+        exam.setGuestAccessible(true);
+        submission.setSubmittedAt(LocalDateTime.of(2026, 11, 6, 14, 30));
+        when(submissionRepository.findById(submissionId)).thenReturn(Optional.of(submission));
+
+        ExamResultResponse result = service.reviewSubmission(submissionId, "student");
+
+        assertEquals("A", result.getDetails().get(0).getCorrectOpt());
+    }
+
+    @Test
+    void aResultLinkOnlyOpensForItsOwner() {
+        submission.setSubmittedAt(LocalDateTime.of(2026, 11, 6, 14, 30));
+        submission.setUser(User.builder().id(UUID.randomUUID()).build());
+        when(submissionRepository.findById(submissionId)).thenReturn(Optional.of(submission));
+
+        assertEquals(404, assertThrows(ResponseStatusException.class,
+                () -> service.reviewSubmission(submissionId, "student")).getStatusCode().value());
+    }
+
+    @Test
     void practiceHistoryReturnsOnlyPagedSubmissionSummariesWithVietnamTimestamp() {
         exam.setExamType(ExamType.GENERAL_EXAM);
         submission.setSubmittedAt(LocalDateTime.of(2026, 11, 6, 14, 30));
@@ -204,7 +236,7 @@ class SubmissionServiceTest {
         assertEquals(1, result.getItems().size());
         assertEquals(submissionId, result.getItems().get(0).getSubmissionId());
         assertEquals(7 * 60 * 60, result.getItems().get(0).getSubmittedAt().getOffset().getTotalSeconds());
-        assertEquals(0.5, result.getItems().get(0).getScore());
+        assertEquals(5.0, result.getItems().get(0).getScore());
     }
 
     @Test
@@ -232,6 +264,7 @@ class SubmissionServiceTest {
         SubmissionRepository.LatestExamScore latest = mock(SubmissionRepository.LatestExamScore.class);
         when(latest.getExamId()).thenReturn(examId);
         when(latest.getTotalCorrect()).thenReturn(30);
+        when(latest.getTotalQuestions()).thenReturn(40);
         when(submissionRepository.findLatestScoresByExamIds(
                 "student", "MOCK", List.of(examId))).thenReturn(List.of(latest));
 
@@ -509,7 +542,7 @@ class SubmissionServiceTest {
 
         assertEquals(4, result.getTotalQuestions());
         assertEquals(2, result.getTotalCorrect());
-        assertEquals(0.5, result.getScore());
+        assertEquals(5.0, result.getScore());
         assertReviewContent(result);
         for (int i = 0; i < 4; i++) {
             ExamResultResponse.QuestionResultDto detail = result.getDetails().get(i);
@@ -569,7 +602,7 @@ class SubmissionServiceTest {
 
         assertReviewContent(result);
         assertEquals(2, result.getTotalCorrect());
-        assertEquals(0.5, result.getScore());
+        assertEquals(5.0, result.getScore());
         assertEquals(LocalDateTime.of(2026, 11, 7, 17, 0), submission.getSubmittedAt());
         assertEquals(7 * 60 * 60, result.getSubmittedAt().getOffset().getTotalSeconds());
         assertEquals("A", result.getDetails().get(0).getSelectedOpt());
@@ -678,7 +711,7 @@ class SubmissionServiceTest {
         HomeworkReviewResponse result = service.reviewLatestHomework(examId, "student");
 
         assertEquals(2, result.totalCorrect());
-        assertEquals(0.5, result.score());
+        assertEquals(5.0, result.score());
         JsonNode json = JsonMapper.builder().build().valueToTree(result);
         assertFalse(json.has("parts"));
         assertEquals(4, json.get("details").size());

@@ -43,7 +43,7 @@ Mỗi item gồm `id`, `title`, `mode`, `status`, `durationMinutes`,
 `GENERAL_EXAM`, `MOCK` và `HOMEWORK`;
 `latestScore` chỉ lấy từ lượt đã nộp gần nhất và sẽ là `null` nếu chưa có lượt
 nộp. Với ADMIN/TEACHER hai field này là `null`. Điểm dùng cùng cách tính với API
-điểm hiện tại (`totalCorrect * 0.25`).
+điểm hiện tại (`totalCorrect * 10 / totalQuestions`).
 
 `page` mặc định 0, `size` mặc định 12 và phải nằm trong 1..100. `keyword` tìm
 không phân biệt hoa thường trong tiêu đề. `sort` hỗ trợ `createdAt` hoặc `title`

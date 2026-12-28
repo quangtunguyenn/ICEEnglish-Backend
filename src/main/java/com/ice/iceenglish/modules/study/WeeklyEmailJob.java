@@ -33,6 +33,8 @@ public class WeeklyEmailJob {
     }
 
     private static final int MAX_RECIPIENTS = 55;
+    private static final String ELIGIBLE =
+            "WHERE u.weekly_email AND u.email_verified AND u.is_active AND u.role IN ('MEMBER', 'STUDENT')";
     private static final long DAY_MILLIS = 86_400_000L;
 
     private final JdbcTemplate jdbc;
@@ -58,7 +60,13 @@ public class WeeklyEmailJob {
             return;
         }
         int sent = 0;
-        for (Recipient recipient : recipients()) {
+        List<Recipient> recipients = recipients();
+        Integer eligible = jdbc.queryForObject("SELECT count(*) FROM users u " + ELIGIBLE, Integer.class);
+        if (eligible != null && eligible > recipients.size()) {
+            log.warn("Có {} bạn nhận thư tuần nhưng gói email miễn phí chỉ đủ {} thư, các bạn còn lại được luân phiên tuần sau.",
+                    eligible, recipients.size());
+        }
+        for (Recipient recipient : recipients) {
             Week week = summarize(recipient.progress(), recipient.words());
             if (!week.isEmpty() && mailer.send(recipient.email(), mail(recipient, week), Mailer.Priority.REMINDER)) {
                 sent++;
@@ -73,10 +81,11 @@ public class WeeklyEmailJob {
                 FROM users u
                 LEFT JOIN study_docs p ON p.user_id = u.id AND p.kind = 'progress'
                 LEFT JOIN study_docs w ON w.user_id = u.id AND w.kind = 'words'
-                WHERE u.weekly_email AND u.email_verified AND u.is_active AND u.role IN ('MEMBER', 'STUDENT')
-                ORDER BY u.last_seen_at DESC NULLS LAST LIMIT ?""",
+                """ + ELIGIBLE + " ORDER BY md5(u.id::text || ?) LIMIT ?",
                 (row, index) -> new Recipient(row.getObject("id", UUID.class), row.getString("email"),
-                        row.getString("full_name"), row.getString("progress"), row.getString("words")), MAX_RECIPIENTS);
+                        row.getString("full_name"), row.getString("progress"), row.getString("words")),
+                // Thứ tự đổi theo tuần, nên khi đông hơn hạn mức thì không phải lúc nào cũng cùng một nhóm nhận thư.
+                LocalDate.now(serverClock).toString(), MAX_RECIPIENTS);
     }
 
     Week summarize(String progressJson, String wordsJson) {

@@ -156,7 +156,7 @@ public class SubmissionController {
         /**
          * Dùng chung cho luyện đề và thi thử. Body có submissionId, exam_id,
          * answers. Thời gian từng part được đo phía server qua endpoint chuyển part.
-         * Điểm trả về bằng totalCorrect * 0.25.
+         * Điểm trả về theo thang 10: totalCorrect * 10 / totalQuestions.
          */
         @PostMapping("/submit")
         public ResponseEntity<ExamResultResponse> submitExam(
@@ -182,6 +182,14 @@ public class SubmissionController {
                 submissionService.trackPartTime(
                                 submissionId, partId, authentication.getName());
                 return ResponseEntity.noContent().build();
+        }
+
+        @GetMapping("/{submissionId}/review")
+        public ResponseEntity<ExamResultResponse> reviewSubmission(
+                        @PathVariable UUID submissionId,
+                        Authentication authentication) {
+                return ResponseEntity.ok(
+                                submissionService.reviewSubmission(submissionId, authentication.getName()));
         }
 
         @GetMapping("/{submissionId}/part-logs")

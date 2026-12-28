@@ -314,7 +314,7 @@ Nếu đã có lượt chưa nộp thì API trả lại lượt đó.
 
 - Không gửi `partLogs` (homework không có part).
 - `selectedOpt`: `A`/`B`/`C`/`D` hoặc `null` nếu bỏ trống. Mỗi `questionId` chỉ gửi một lần.
-- Điểm = số câu đúng × 0.25.
+- Điểm = số câu đúng × 10 / tổng số câu.
 
 Response (rút gọn):
 

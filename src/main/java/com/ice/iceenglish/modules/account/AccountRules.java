@@ -20,10 +20,14 @@ public final class AccountRules {
     private static final Pattern EMAIL = Pattern.compile("[a-z0-9._%+-]{1,64}@[a-z0-9-]+(?:\\.[a-z0-9-]+)+");
     /** Không cho dấu @, để không ai lấy email của người khác làm tên đăng nhập. */
     private static final Pattern USERNAME = Pattern.compile("[a-z0-9][a-z0-9._+-]{2,49}");
-    private static final Pattern PHONE = Pattern.compile("0\\d{9}");
+    /** Đầu số di động đang dùng ở Việt Nam: 03, 05, 07, 08, 09. */
+    private static final Pattern MOBILE = Pattern.compile("0[35789]\\d{8}");
+    private static final Pattern LANDLINE = Pattern.compile("02\\d{8,9}");
 
     /** Khớp với danh sách nhân vật ở giao diện (components/account/Avatar.jsx). */
     private static final Set<String> AVATARS = Set.of("ice", "huy", "mai", "tri", "binh", "vy");
+
+    private static final String PHONE_HELP = "Số điện thoại chưa đúng, ví dụ 0901 234 567.";
 
     private AccountRules() {
     }
@@ -75,18 +79,29 @@ public final class AccountRules {
     public static String phone(String raw) {
         String phone = phoneOrNull(raw);
         if (phone == null) {
-            throw badRequest("Số điện thoại cần đủ 10 chữ số, ví dụ 0901 234 567.");
+            throw badRequest(PHONE_HELP);
         }
         return phone;
     }
 
-    /** "+84 901.234.567" -> "0901234567"; trả null nếu không phải số điện thoại Việt Nam. */
-    public static String phoneOrNull(String raw) {
-        if (raw == null) {
-            return null;
+    /** Số để ICE gọi lại, nhận cả số bàn của gia đình. */
+    public static String callablePhone(String raw) {
+        String digits = digits(raw);
+        if (!MOBILE.matcher(digits).matches() && !LANDLINE.matcher(digits).matches()) {
+            throw badRequest(PHONE_HELP);
         }
-        String digits = raw.trim().replaceAll("[\\s.()-]", "").replaceFirst("^(?:\\+84|84(?=\\d{9}$))", "0");
-        return PHONE.matcher(digits).matches() ? digits : null;
+        return digits;
+    }
+
+    /** "+84 901.234.567" -> "0901234567"; trả null nếu không phải số di động Việt Nam. */
+    public static String phoneOrNull(String raw) {
+        String digits = digits(raw);
+        return MOBILE.matcher(digits).matches() ? digits : null;
+    }
+
+    /** Nhận cả cách gõ thừa số 0 sau mã nước: "+84 0901 234 567". */
+    private static String digits(String raw) {
+        return raw == null ? "" : raw.trim().replaceAll("[\\s.()-]", "").replaceFirst("^(?:\\+840?|84(?=\\d{9}$))", "0");
     }
 
     /** Cắt bớt ghi chú tự do, trả null nếu trống. */

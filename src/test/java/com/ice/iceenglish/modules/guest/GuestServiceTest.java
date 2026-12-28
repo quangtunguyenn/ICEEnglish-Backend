@@ -123,6 +123,25 @@ class GuestServiceTest {
     }
 
     @Test
+    void timeAwayFromTheExamIsNotCountedAsWorkingTime() {
+        UUID token = service.startExam(examId, null).getSubmissionId();
+        service.track(examId, partId, token);
+        clock.advance(50);
+        SubmitExamRequest request = request(questionId, "A");
+        SubmitExamRequest.PartTimeLogDto log = new SubmitExamRequest.PartTimeLogDto();
+        log.setPartId(partId);
+        log.setTimeSpentSeconds(12);
+        request.setPartLogs(List.of(log));
+
+        ExamResultResponse result = service.submitExam(examId, token, request);
+
+        assertEquals(12, result.getPartTimeLogs().get(0).getTimeSpentSeconds());
+        clock.advance(5000);
+        assertEquals(12, service.partLogs(examId, token).get(0).getTimeSpentSeconds());
+        assertEquals(result, service.submitExam(examId, token, request));
+    }
+
+    @Test
     void refusesNewAttemptsOnlyAfterDailyLimit() {
         UUID token = service.startExam(examId, null).getSubmissionId();
         when(attempts.countByStartedAtAfter(any())).thenReturn(3L);
@@ -151,7 +170,7 @@ class GuestServiceTest {
                 () -> service.submitExam(examId, token, request(UUID.randomUUID(), "A")));
         assertEquals(HttpStatus.BAD_REQUEST, error.getStatusCode());
         ExamResultResponse result = service.submitExam(examId, token, request(questionId, "A"));
-        assertEquals(0.25, result.getScore());
+        assertEquals(10.0, result.getScore());
         assertTrue(result.getDetails().get(0).getIsCorrect());
     }
 
@@ -210,7 +229,7 @@ class GuestServiceTest {
                 () -> service.homeworkAnswers(videoId, token)).getStatusCode());
         when(videos.getHomeworkAnswers(videoId)).thenReturn(HomeworkAnswersResponse.builder()
                 .videoId(videoId).homeworkId(homeworkId).answersUrl("secret").build());
-        assertEquals(0.25, service.submitHomework(videoId, token, request(questionId, "A")).getScore());
+        assertEquals(10.0, service.submitHomework(videoId, token, request(questionId, "A")).getScore());
         assertEquals("secret", service.homeworkAnswers(videoId, token).getAnswersUrl());
         verifyNoInteractions(submissionRepository, detailRepository, logRepository);
     }

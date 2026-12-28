@@ -48,7 +48,7 @@ import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-import static com.ice.iceenglish.modules.submissions.service.ExamResultAssembler.POINTS_PER_CORRECT_ANSWER;
+import static com.ice.iceenglish.modules.submissions.service.ExamResultAssembler.score;
 import static com.ice.iceenglish.modules.submissions.service.ExamResultAssembler.toVietnamTime;
 
 @Service
@@ -194,7 +194,7 @@ public class SubmissionService {
                 .map(submission -> PracticeHistoryResponse.Item.builder()
                         .submissionId(submission.getId())
                         .submittedAt(toVietnamTime(submission.getSubmittedAt()))
-                        .score(Optional.ofNullable(submission.getTotalCorrect()).orElse(0) * POINTS_PER_CORRECT_ANSWER)
+                        .score(score(submission.getTotalCorrect(), submission.getTotalQuestions()))
                         .totalQuestions(submission.getTotalQuestions())
                         .totalCorrect(Optional.ofNullable(submission.getTotalCorrect()).orElse(0))
                         .build())
@@ -222,6 +222,17 @@ public class SubmissionService {
         return practiceReview(submission);
     }
 
+    /** Kết quả của một lượt bất kỳ, để mở lại đường dẫn kết quả ở thẻ khác hay máy khác. */
+    @Transactional(readOnly = true)
+    public ExamResultResponse reviewSubmission(UUID submissionId, String username) {
+        User user = requireStudentAndGet(username);
+        Submission submission = submissionRepository.findById(submissionId)
+                .filter(found -> found.getUser().getId().equals(user.getId()) && found.getSubmittedAt() != null)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Không tìm thấy bài làm đã nộp."));
+        return practiceReview(submission);
+    }
+
     @Transactional(readOnly = true)
     public Set<UUID> getSubmittedPracticeExamIds(String username, Collection<UUID> examIds) {
         if (examIds == null || examIds.isEmpty()) {
@@ -234,7 +245,7 @@ public class SubmissionService {
     private ExamResultResponse practiceReview(Submission submission) {
         List<SubmissionAnswer> answers = subDetailRepository.findAnswersBySubmissionId(submission.getId());
         ExamResultResponse result = toResultResponse(submission, answers, ResultContent.REVIEW);
-        if (!submission.getExam().isAnswersRevealed()) {
+        if (!submission.getExam().answersVisible()) {
             result.getDetails().forEach(d -> {
                 d.setCorrectOpt(null);
                 d.setExplanation(null);
@@ -312,7 +323,8 @@ public class SubmissionService {
         return new StudentProgressResponse.RecentSubmission(submission.getId(), submission.getExam().getId(),
                 submission.getExam().getTitle(), submission.getMode(), totalCorrect,
                 Optional.ofNullable(submission.getTotalQuestions()).orElse(0),
-                totalCorrect * POINTS_PER_CORRECT_ANSWER, toVietnamTime(submission.getSubmittedAt()));
+                score(submission.getTotalCorrect(), submission.getTotalQuestions()),
+                toVietnamTime(submission.getSubmittedAt()));
     }
 
     @Transactional(readOnly = true)
@@ -325,10 +337,21 @@ public class SubmissionService {
         Map<UUID, Double> scores = new HashMap<>();
         for (SubmissionRepository.LatestExamScore latest
                 : submissionRepository.findLatestScoresByExamIds(username, mode, List.copyOf(examIds))) {
-            int totalCorrect = Optional.ofNullable(latest.getTotalCorrect()).orElse(0);
-            scores.putIfAbsent(latest.getExamId(), totalCorrect * POINTS_PER_CORRECT_ANSWER);
+            scores.putIfAbsent(latest.getExamId(), score(latest.getTotalCorrect(), latest.getTotalQuestions()));
         }
         return scores;
+    }
+
+    /** Các đề thi thử đã hết giờ mà chưa nộp: vào lại sẽ bị từ chối, nên danh sách phải nói trước. */
+    @Transactional(readOnly = true)
+    public Set<UUID> getExpiredMockIds(String username, Collection<UUID> examIds) {
+        if (examIds == null || examIds.isEmpty()) {
+            return Set.of();
+        }
+        return submissionRepository.findUnsubmittedByExamIds(username, "MOCK", List.copyOf(examIds)).stream()
+                .filter(this::isExpired)
+                .map(submission -> submission.getExam().getId())
+                .collect(Collectors.toSet());
     }
 
     @Transactional(readOnly = true)
@@ -552,6 +575,11 @@ public class SubmissionService {
         submission.setSubmittedAt(submittedAt);
 
         accumulateActivePartTime(submission, submittedAt);
+        ReportedPartTimes.read(request, exam.partIds(), submission.getStartedAt(), submittedAt)
+                .forEach((partId, seconds) -> partTimeLogRepository
+                        .findBySubmissionIdAndPartId(submission.getId(), partId)
+                        .ifPresent(log -> log.setTimeSpentSeconds(
+                                ReportedPartTimes.lower(log.getTimeSpentSeconds(), seconds))));
         submissionRepository.save(submission);
         subDetailRepository.saveAll(detailsToSave);
 

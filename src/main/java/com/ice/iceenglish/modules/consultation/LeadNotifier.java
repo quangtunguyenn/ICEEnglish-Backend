@@ -55,6 +55,10 @@ public class LeadNotifier {
     /** Gửi nền; lỗi gửi tin không bao giờ làm hỏng thao tác của học sinh. */
     public void message(String text) {
         try {
+            if (!isEnabled() && (!mailer.isEnabled() || site.current().info().notifyEmail() == null)) {
+                log.warn("Chưa có email hay Telegram nhận thông báo, tin này chỉ nằm trong nhật ký: {}", text);
+                return;
+            }
             email(text);
             if (isEnabled()) {
                 telegram(text + "\n" + adminUrl);

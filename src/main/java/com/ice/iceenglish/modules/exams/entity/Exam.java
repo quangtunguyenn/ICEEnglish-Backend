@@ -57,6 +57,11 @@ public class Exam {
     @Builder.Default
     private boolean guestAccessible = false;
 
+    /** Đề mở cho khách thì ai làm cũng xem được đáp án, nên học viên không thể thấy ít hơn khách. */
+    public boolean answersVisible() {
+        return answersRevealed || guestAccessible;
+    }
+
     @Column(name = "answers_url", length = 1000)
     private String answersUrl;
 

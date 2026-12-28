@@ -505,13 +505,17 @@ public class ExamService {
         Exam exam = findExam(examId);
         return AnswersRevealedResponse.builder()
                 .id(exam.getId())
-                .answersRevealed(exam.isAnswersRevealed())
+                .answersRevealed(exam.answersVisible())
                 .build();
     }
 
     @Transactional
     public AnswersRevealedResponse toggleAnswersRevealed(UUID examId) {
         Exam exam = findExam(examId);
+        if (exam.isGuestAccessible()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Đề đang mở miễn phí cho khách nên đáp án luôn hiện. Tắt mở cho khách trước khi ẩn đáp án.");
+        }
         exam.setAnswersRevealed(!exam.isAnswersRevealed());
         cacheRegistry.evictAllAfterCommit();
         return AnswersRevealedResponse.builder()

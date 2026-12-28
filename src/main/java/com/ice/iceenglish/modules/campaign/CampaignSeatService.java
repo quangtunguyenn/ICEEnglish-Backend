@@ -50,18 +50,37 @@ public class CampaignSeatService {
         }
         String phone = AccountRules.phone(input.phone());
         LocalDateTime now = now();
-        CampaignRound round = campaign.currentRound().orElse(null);
+        // Vé đi theo buổi chữa sắp tới, không theo bài đang mở: tối Chủ nhật giữ chỗ là cho tuần sau.
+        CampaignRound round = CampaignService.roundOfNextSession(rounds.findAllByOrderByWeekDesc(), now).orElse(null);
         UUID id = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO campaign_seats (id, week, name, phone, school, source, score_note, session_at, attended,
                     consent_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, false, ?, ?)""",
                 id, round == null ? 0 : round.getWeek(), name, phone, CampaignService.schoolName(input.school()),
                 AccountRules.note(input.source(), 40), AccountRules.note(input.scoreNote(), 120),
-                timestamp(CampaignService.nextSession(rounds.findAllByOrderByWeekDesc(), now)),
+                timestamp(round == null ? null : round.getSessionAt()),
                 Timestamp.valueOf(now), Timestamp.valueOf(now));
         events.count("seat_reserved");
         notifier.message("Có bạn mới giữ chỗ buổi chữa đề.\nMở mục Chiến dịch để nhắn Zalo xác nhận.");
         return view(id);
+    }
+
+    /**
+     * Gọi sau khi quản trị viên đổi lịch: vé cũ theo giờ mới, vé giữ trước khi có lịch thì vào buổi gần nhất.
+     * Buổi đã diễn ra thì giữ nguyên.
+     */
+    @Transactional
+    public void followSchedule() {
+        Timestamp now = Timestamp.valueOf(now());
+        jdbc.update("""
+                UPDATE campaign_seats s SET session_at = r.session_at FROM campaign_rounds r
+                WHERE r.week = s.week AND r.published AND s.session_at IS DISTINCT FROM r.session_at
+                    AND (s.session_at > ? OR (s.session_at IS NULL AND r.session_at > ?))""", now, now);
+        jdbc.update("""
+                UPDATE campaign_seats s SET week = r.week, session_at = r.session_at FROM (
+                    SELECT week, session_at FROM campaign_rounds WHERE published AND session_at > ?
+                    ORDER BY session_at LIMIT 1) r
+                WHERE s.week = 0 AND s.session_at IS NULL""", now);
     }
 
     private record Seat(UUID id, int week, String name, LocalDateTime sessionAt, UUID attemptId) {
@@ -71,12 +90,14 @@ public class CampaignSeatService {
     public SeatView view(UUID id) {
         Seat seat = find(id);
         CampaignRound round = rounds.findById(seat.week()).orElse(null);
-        Exam exam = examOf(round);
+        boolean opened = round != null && round.isPublished() && !round.getOpensOn().isAfter(now().toLocalDate());
+        Exam exam = opened ? examOf(round) : null;
         Integer[] result = result(seat.attemptId());
         return new SeatView(seat.id(), seat.name(), seat.week(), seat.sessionAt(), sessionUrl(seat.sessionAt()),
                 exam == null ? null : exam.getId(), exam == null ? null : exam.getTitle(),
                 exam == null ? null : exam.getDurationMinutes(), round == null ? null : round.closesAt(),
-                seat.attemptId() != null, result[0], result[1]);
+                seat.attemptId() != null, result[0], result[1],
+                round == null ? null : round.getOpensOn());
     }
 
     /** Học sinh tự xóa tên và số điện thoại của mình. */
@@ -90,7 +111,8 @@ public class CampaignSeatService {
     public boolean opens(UUID ticket, UUID examId) {
         return ticket != null && !jdbc.queryForList("""
                 SELECT 1 FROM campaign_seats s JOIN campaign_rounds r ON r.week = s.week
-                WHERE s.id = ? AND r.exam_id = ?""", Integer.class, ticket, examId).isEmpty();
+                WHERE s.id = ? AND r.exam_id = ? AND r.published AND r.opens_on <= ?""", Integer.class, ticket, examId,
+                java.sql.Date.valueOf(now().toLocalDate())).isEmpty();
     }
 
     /** Chỉ giữ lượt làm đầu tiên, để bài thầy chữa là bài làm thật lần đầu. */

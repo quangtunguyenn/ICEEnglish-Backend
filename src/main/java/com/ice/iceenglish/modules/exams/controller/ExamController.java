@@ -140,6 +140,14 @@ public class ExamController {
         }
         ExamListPageResponse response = examService.toExamListPage(
                 exams, latestScores, attemptedExamIds);
+        if (attemptedExamIds != null) {
+            Set<UUID> expiredIds = submissionService.getExpiredMockIds(authentication.getName(),
+                    exams.getContent().stream()
+                            .filter(exam -> exam.getExamType() == ExamType.MOCK)
+                            .map(com.ice.iceenglish.modules.exams.entity.Exam::getId)
+                            .toList());
+            response.getItems().forEach(item -> item.setExpired(expiredIds.contains(item.getId())));
+        }
         return ResponseEntity.ok(response);
     }
 

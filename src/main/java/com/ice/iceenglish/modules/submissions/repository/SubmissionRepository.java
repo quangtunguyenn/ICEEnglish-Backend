@@ -54,6 +54,13 @@ public interface SubmissionRepository extends JpaRepository<Submission, UUID> {
             @Param("mode") String mode,
             @Param("examIds") List<UUID> examIds);
 
+    @Query("select s from Submission s where s.user.username = :username and s.exam.id in :examIds "
+            + "and s.mode = :mode and s.submittedAt is null")
+    List<Submission> findUnsubmittedByExamIds(
+            @Param("username") String username,
+            @Param("mode") String mode,
+            @Param("examIds") List<UUID> examIds);
+
     Optional<Submission> findFirstByUserIdAndExamIdAndSubmittedAtIsNotNullOrderBySubmittedAtDesc(
             UUID userId, UUID examId);
 

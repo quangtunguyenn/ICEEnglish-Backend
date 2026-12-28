@@ -29,6 +29,8 @@ public class ExamListPageResponse {
         private long totalQuestions;
         private OffsetDateTime createdAt;
         private Boolean attempted;
+        /** Lượt thi thử đã hết giờ mà chưa nộp. */
+        private Boolean expired;
         private Double latestScore;
     }
 }

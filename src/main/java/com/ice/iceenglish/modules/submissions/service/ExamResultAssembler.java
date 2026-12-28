@@ -22,9 +22,15 @@ import java.util.UUID;
 /** Dựng các DTO kết quả từ lượt thi và snapshot đề (thuần bộ nhớ, không chạm DB). */
 final class ExamResultAssembler {
 
-    static final double POINTS_PER_CORRECT_ANSWER = 0.25;
-
     private ExamResultAssembler() {
+    }
+
+    /** Điểm trên thang 10, làm tròn hai số lẻ. Đề 40 câu thì mỗi câu 0,25 điểm; đề ngắn vẫn đúng hết là 10. */
+    static double score(Integer totalCorrect, Integer totalQuestions) {
+        if (totalCorrect == null || totalQuestions == null || totalQuestions < 1) {
+            return 0;
+        }
+        return Math.round(totalCorrect * 1000d / totalQuestions) / 100d;
     }
 
     static OffsetDateTime toVietnamTime(LocalDateTime timestamp) {
@@ -42,7 +48,7 @@ final class ExamResultAssembler {
                 .totalCorrect(totalCorrect)
                 .correctCount(totalCorrect)
                 .totalIncorrect(totalQuestions - totalCorrect)
-                .score(totalCorrect * POINTS_PER_CORRECT_ANSWER)
+                .score(score(totalCorrect, totalQuestions))
                 .startedAt(toVietnamTime(submission.getStartedAt()))
                 .submittedAt(toVietnamTime(submission.getSubmittedAt()))
                 .build();
@@ -99,10 +105,11 @@ final class ExamResultAssembler {
                 .submissionId(submission.getId())
                 .examId(exam.examId())
                 .examTitle(exam.title())
+                .mode(submission.getMode())
                 .totalQuestions(totalQuestions)
                 .totalCorrect(totalCorrect)
                 .totalIncorrect(totalQuestions - totalCorrect)
-                .score(totalCorrect * POINTS_PER_CORRECT_ANSWER)
+                .score(score(totalCorrect, totalQuestions))
                 .startedAt(toVietnamTime(submission.getStartedAt()))
                 .submittedAt(toVietnamTime(submission.getSubmittedAt()))
                 .partTimeLogs(logs)

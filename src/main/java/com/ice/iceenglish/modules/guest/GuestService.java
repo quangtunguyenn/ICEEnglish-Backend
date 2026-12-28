@@ -15,6 +15,7 @@ import com.ice.iceenglish.modules.submissions.dto.AnswerUrlResponse;
 import com.ice.iceenglish.modules.submissions.dto.StartExamResponse;
 import com.ice.iceenglish.modules.submissions.dto.SubmitExamRequest;
 import com.ice.iceenglish.modules.submissions.service.PartOrder;
+import com.ice.iceenglish.modules.submissions.service.ReportedPartTimes;
 import com.ice.iceenglish.modules.submissions.service.SubmissionService;
 import com.ice.iceenglish.modules.videos.dto.VideoLearningContentResponse;
 import com.ice.iceenglish.modules.videos.dto.HomeworkAnswersResponse;
@@ -246,6 +247,12 @@ public class GuestService {
             return grade(attempt, exam, savedAnswers(attempt), attempt.getSubmittedAt());
         LocalDateTime now = now();
         ensureActive(attempt, exam, now, true);
+        Map<UUID, Integer> partSeconds = elapsedSeconds(attempt, now);
+        ReportedPartTimes.read(request, exam.partIds(), attempt.getStartedAt(), now).forEach((partId, seconds) ->
+                partSeconds.compute(partId, (id, measured) -> ReportedPartTimes.lower(measured, seconds)));
+        attempt.setPartSeconds(partSeconds);
+        attempt.setActivePartId(null);
+        attempt.setActivePartStartedAt(null);
         ExamResultResponse result;
         try {
             result = grade(attempt, exam, request, now);

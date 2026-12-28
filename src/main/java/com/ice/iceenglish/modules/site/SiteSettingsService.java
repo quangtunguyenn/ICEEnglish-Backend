@@ -176,7 +176,8 @@ public class SiteSettingsService {
         return new SiteInfo(teacher, text(input.schedule(), 200, "Lịch học"), text(input.openingDate(), 100, "Khai giảng"),
                 text(input.trial(), 200, "Học thử"), text(input.notice(), 160, "Thông báo"), zalo,
                 text(input.address(), 250, "Địa chỉ"), text(input.legalName(), 200, "Tên đơn vị"), bank(input.bank()),
-                googleClientId, AccountRules.emailOrNull(input.notifyEmail()), campaign(input.campaign()));
+                googleClientId, AccountRules.emailOrNull(input.notifyEmail()), campaign(input.campaign()),
+                text(input.refund(), 300, "Hoàn học phí"));
     }
 
     private static Campaign campaign(Campaign input) {

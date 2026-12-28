@@ -31,6 +31,7 @@ public class CampaignAdminService {
     private final CampaignService campaign;
     private final ExamRepository exams;
     private final JdbcTemplate jdbc;
+    private final CampaignSeatService seats;
 
     @Transactional(readOnly = true)
     public List<AdminRound> list() {
@@ -41,7 +42,8 @@ public class CampaignAdminService {
     public AdminRound save(int week, RoundRequest input) {
         CampaignRound round = rounds.findById(week).orElseGet(() -> newRound(week));
         apply(round, input);
-        CampaignRound saved = rounds.save(round);
+        CampaignRound saved = rounds.saveAndFlush(round);
+        seats.followSchedule();
         campaign.evictView();
         return toAdmin(saved);
     }

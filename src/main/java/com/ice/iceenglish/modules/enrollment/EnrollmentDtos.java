@@ -28,7 +28,10 @@ public final class EnrollmentDtos {
         }
     }
 
-    /** {@code link} trống khi người ghi danh đã có tài khoản và mật khẩu. */
-    public record Confirmation(Row enrollment, IssuedLink link) {
+    /**
+     * {@code link} trống khi người ghi danh đã có tài khoản và mật khẩu. {@code separateAccount}: email ghi danh đã thuộc
+     * về một tài khoản miễn phí, nên học viên có thêm tài khoản riêng.
+     */
+    public record Confirmation(Row enrollment, IssuedLink link, boolean separateAccount) {
     }
 }
