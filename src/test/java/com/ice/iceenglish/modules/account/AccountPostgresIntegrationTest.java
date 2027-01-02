@@ -444,10 +444,11 @@ class AccountPostgresIntegrationTest {
     @Test
     void visitorsAreCountedWithoutBeingIdentifiedAndCleanupKeepsFreshData() throws Exception {
         String admin = token("ADMIN");
-        mvc.perform(MockMvcRequest.post("/api/v1/events").contentType("text/plain").content("visit,exam_submitted,ten_la"))
+        mvc.perform(MockMvcRequest.post("/api/v1/events").contentType("text/plain").content("visit,exam_submitted,reading_done,ten_la"))
                 .andExpect(status().isNoContent());
         send(get("/api/v1/admin/overview").param("days", "7"), admin).andExpect(status().isOk())
-                .andExpect(jsonPath("$.events.visit").value(1)).andExpect(jsonPath("$.events.ten_la").doesNotExist())
+                .andExpect(jsonPath("$.events.visit").value(1)).andExpect(jsonPath("$.events.reading_done").value(1))
+                .andExpect(jsonPath("$.events.ten_la").doesNotExist())
                 .andExpect(jsonPath("$.daily.length()").value(7)).andExpect(jsonPath("$.daily[6].visits").value(1));
         maintenance.run();
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM account_links WHERE purpose = 'ADMIN_SETUP' AND used_at IS NULL",

@@ -30,6 +30,7 @@ public class EventCounter {
             "visit", "mini_test_started", "mini_test_finished", "exam_started", "exam_submitted", "words_saved",
             "review_done", "roadmap_made", "chat_opened", "chat_asked", "ai_explained", "course_viewed",
             "enroll_viewed", "parent_share", "report_viewed", "phone_tapped",
+            "reading_started", "reading_done", "traps_done", "stage_done",
             "week_started", "class_visited", "score_shared", "parents_sent", "slip_viewed", "seat_viewed", "join_tapped",
             "from_tiktok", "from_facebook", "from_zalo", "from_google", "from_friend");
 
